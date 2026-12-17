@@ -31,7 +31,7 @@ the binary.
 |---|---|
 | Window | `github.com/webview/webview_go` (WKWebView / WebView2 / WebKitGTK) |
 | DB | `modernc.org/sqlite` (pure Go) |
-| Feed parsing | `github.com/mmcdole/gofeed` (RSS + Atom + OPML) |
+| Feed parsing | `github.com/mmcdole/gofeed` (RSS + Atom); OPML via `internal/opml` |
 | HTML sanitization | `github.com/microcosm-cc/bluemonday` (feed content is untrusted) |
 | UI | Vanilla HTML/CSS/JS via `//go:embed` — no npm, no bundler |
 | Assertions (tests) | `github.com/stretchr/testify` (`require`/`assert`) |
@@ -134,8 +134,9 @@ the DOM.
 4. **Bridge + UI** — list feeds/entries, read article, mark read
    end-to-end; three-pane layout, theming (system/light/dark toggle),
    all strings via `t()` from day one ✅
-5. **OPML** — import/export, unread counts, error display
-6. **Polish** — keyboard shortcuts, sanitization pass, scheduling config
+5. **OPML** — import/export, unread counts, error display ✅
+6. **Polish** — keyboard shortcuts, scheduling config; make read vs
+   unread entries clearly distinguishable; theme contrast tweaks
 
 ## Quality gates (from AGENTS.md)
 
