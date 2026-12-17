@@ -128,12 +128,12 @@ the DOM.
 ## Implementation order
 
 0. **Docs** — `AGENTS.md` with approved content ✅
-1. **Skeleton** — `go mod init github.com/lupuscoding/mfr`, empty webview window opens
-2. **Store** — schema + CRUD (feeds, entries, read state)
-3. **Fetch** — add feed → parse → store; sync loop + scheduler
+1. **Skeleton** — `go mod init github.com/lupuscoding/mfr`, empty webview window opens ✅
+2. **Store** — schema + CRUD (feeds, entries, read state) ✅
+3. **Fetch** — add feed → parse → store; sync loop + scheduler ✅
 4. **Bridge + UI** — list feeds/entries, read article, mark read
    end-to-end; three-pane layout, theming (system/light/dark toggle),
-   all strings via `t()` from day one
+   all strings via `t()` from day one ✅
 5. **OPML** — import/export, unread counts, error display
 6. **Polish** — keyboard shortcuts, sanitization pass, scheduling config
 
