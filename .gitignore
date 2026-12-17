@@ -1,0 +1,9 @@
+# build output (build/{os}/mfr)
+/build/*/mfr
+/build/*/mfr.exe
+
+# stray binary from plain `go build`
+/mfr
+
+# test output
+cover.out

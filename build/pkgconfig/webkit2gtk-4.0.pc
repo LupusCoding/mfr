@@ -1,0 +1,4 @@
+Name: WebKit2GTK-4.0
+Description: Compatibility shim — maps webkit2gtk-4.0 to webkit2gtk-4.1 (Ubuntu 26.04+ no longer ships 4.0)
+Version: 2.52.6
+Requires: webkit2gtk-4.1
