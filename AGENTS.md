@@ -72,7 +72,10 @@ SOLID and clean code are prerequisites, not aspirations.
 - Keep the dependency list short; propose new deps before adding them.
 - Use `context.Context` for cancellation (sync scheduler, fetches).
 - UI: vanilla JS, no framework, no npm. Keep `web/` files small and
-  readable.
+  readable. All user-visible strings go through `t()` in `web/i18n.js` —
+  never hardcode English in HTML/JS (feed content is never translated).
+  Theming uses CSS custom properties with a `data-theme` override on
+  top of `prefers-color-scheme`.
 
 ## Testing guidelines
 

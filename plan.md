@@ -16,6 +16,8 @@ the binary.
 | Scope v1 | Core reading loop: add/list/remove feeds, sync, mark read/unread, browse & read articles, OPML import/export |
 | Module path | `github.com/lupuscoding/mfr` |
 | Quality gates | AGENTS.md: SOLID + clean code, ≥ 70% coverage over `./internal/...`, only valuable tests |
+| Theming | Light/dark, default = system (`prefers-color-scheme`), header toggle cycles system → light → dark, persisted in localStorage |
+| i18n | English default; all UI strings in `web/i18n.js` behind `t()`; tool UI only, feed contents never translated |
 
 ### Rejected alternatives
 - **CLI / TUI**: user wants a window with a web-like UI.
@@ -89,6 +91,27 @@ never blocks on network I/O.
 All feed-provided HTML is sanitized in Go with bluemonday before it reaches
 the DOM.
 
+## Theming (light/dark)
+
+- Default follows the system via the `prefers-color-scheme` media query.
+- A header toggle button cycles **system → light → dark** (icon shows the
+  active mode); the choice persists in `localStorage` and is restored on
+  start. A settings screen is not needed for v1.
+- Implementation: CSS custom properties for the palette;
+  `data-theme="light|dark"` on `<html>` overrides the media query, while
+  unset means "follow system".
+- Feed content only changes colors with the theme — it is never altered.
+
+## Internationalization (i18n)
+
+- English is the default and, for v1, the only locale.
+- **Only the tool's UI is translated**, never feed contents.
+- All user-visible strings live in `web/i18n.js` as a per-locale
+  dictionary; `t('key')` looks the string up with an English fallback.
+  Adding a language later = adding a dictionary (and later a language
+  picker) — no strings need to be touched in the HTML/JS logic.
+- Hardcoded user-visible English in `web/` is prohibited (see AGENTS.md).
+
 ## Sync strategy
 
 - Fetch on startup
@@ -108,7 +131,9 @@ the DOM.
 1. **Skeleton** — `go mod init github.com/lupuscoding/mfr`, empty webview window opens
 2. **Store** — schema + CRUD (feeds, entries, read state)
 3. **Fetch** — add feed → parse → store; sync loop + scheduler
-4. **Bridge + UI** — list feeds/entries, read article, mark read end-to-end
+4. **Bridge + UI** — list feeds/entries, read article, mark read
+   end-to-end; three-pane layout, theming (system/light/dark toggle),
+   all strings via `t()` from day one
 5. **OPML** — import/export, unread counts, error display
 6. **Polish** — keyboard shortcuts, sanitization pass, scheduling config
 
@@ -125,4 +150,4 @@ the DOM.
 ## Deferred (post-v1)
 
 JSON Feed support, full-text search, full-text fetch (readability-style),
-stars/folders/filters, dark mode.
+stars/folders/filters.
