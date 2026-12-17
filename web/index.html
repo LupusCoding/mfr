@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>MFR</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <span class="brand">MFR</span>
+    <div class="topbar-actions">
+      <button id="theme-btn" class="btn" type="button"></button>
+      <button id="sync-btn" class="btn" type="button" data-i18n-title="sync.now">&#10227;</button>
+    </div>
+  </header>
+
+  <main class="panes">
+    <aside class="pane feeds-pane">
+      <form id="add-form" autocomplete="off">
+        <input id="feed-url" type="url" required data-i18n-placeholder="feeds.urlPlaceholder">
+        <button id="add-btn" class="btn primary" type="submit" data-i18n-title="feeds.add">+</button>
+      </form>
+      <ul id="feed-list" class="list"></ul>
+      <p id="feeds-empty" class="empty" data-i18n="feeds.empty"></p>
+    </aside>
+
+    <section class="pane entries-pane">
+      <h2 id="entries-heading" class="pane-heading"></h2>
+      <ul id="entry-list" class="list"></ul>
+      <p id="entries-empty" class="empty" data-i18n="entries.empty"></p>
+    </section>
+
+    <article class="pane reader-pane">
+      <p id="reader-empty" class="empty" data-i18n="reader.empty"></p>
+      <div id="reader" hidden>
+        <h1 id="reader-title" class="reader-title"></h1>
+        <p id="reader-meta" class="reader-meta"></p>
+        <div id="reader-body" class="reader-body"></div>
+      </div>
+    </article>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="i18n.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

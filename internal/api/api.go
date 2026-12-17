@@ -1,0 +1,113 @@
+// Package api exposes the application to the user interface as the
+// window.mfr bridge.
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/microcosm-cc/bluemonday"
+
+	"github.com/lupuscoding/mfr/internal/store"
+)
+
+// repository is the store surface the bridge needs. It is defined on
+// the consumer side so the bridge depends on an abstraction and can be
+// tested without a database.
+type repository interface {
+	ListFeeds(ctx context.Context) ([]store.Feed, error)
+	UnreadCounts(ctx context.Context) (map[int64]int, error)
+	AddFeed(ctx context.Context, url, title, siteURL string) (*store.Feed, error)
+	DeleteFeed(ctx context.Context, id int64) error
+	ListEntries(ctx context.Context, filter store.EntryFilter) ([]store.Entry, error)
+	GetEntry(ctx context.Context, id int64) (*store.Entry, error)
+	MarkRead(ctx context.Context, ids []int64, read bool) error
+}
+
+// syncer refreshes the feeds in the background.
+type syncer interface {
+	Sync(ctx context.Context) error
+}
+
+// API serves bridge calls from the UI. Its methods return data, which
+// the webview JSON-marshals to JavaScript, or an error, which the UI
+// sees as a rejected promise.
+type API struct {
+	ctx      context.Context
+	repo     repository
+	syncer   syncer
+	notify   func(event, data string)
+	sanitize *bluemonday.Policy
+}
+
+// New creates the bridge. notify pushes an event with a JSON payload
+// to the UI and must be safe to call from any goroutine.
+func New(ctx context.Context, repo repository, syncer syncer, notify func(event, data string)) *API {
+	return &API{
+		ctx:      ctx,
+		repo:     repo,
+		syncer:   syncer,
+		notify:   notify,
+		sanitize: bluemonday.UGCPolicy(),
+	}
+}
+
+// Dispatch routes one bridge call; it is bound to JavaScript as
+// window.mfr(method, ...args). Arguments arrive as raw JSON exactly
+// like the webview delivers them.
+func (a *API) Dispatch(method string, args ...json.RawMessage) (any, error) {
+	switch method {
+	case "listFeeds":
+		return a.listFeeds()
+	case "listEntries":
+		var f entryFilter
+		if err := decodeArg(args, 0, &f); err != nil {
+			return nil, err
+		}
+		return a.listEntries(f)
+	case "getEntry":
+		var id int64
+		if err := decodeArg(args, 0, &id); err != nil {
+			return nil, err
+		}
+		return a.getEntry(id)
+	case "addFeed":
+		var url string
+		if err := decodeArg(args, 0, &url); err != nil {
+			return nil, err
+		}
+		return a.addFeed(url)
+	case "removeFeed":
+		var id int64
+		if err := decodeArg(args, 0, &id); err != nil {
+			return nil, err
+		}
+		return a.removeFeed(id)
+	case "markRead":
+		var ids []int64
+		var read bool
+		if err := decodeArg(args, 0, &ids); err != nil {
+			return nil, err
+		}
+		if err := decodeArg(args, 1, &read); err != nil {
+			return nil, err
+		}
+		return a.markRead(ids, read)
+	case "syncNow":
+		return a.syncNow()
+	default:
+		return nil, fmt.Errorf("api: unknown method %q", method)
+	}
+}
+
+// decodeArg unmarshals the i-th bridge argument into dest.
+func decodeArg(args []json.RawMessage, i int, dest any) error {
+	if i >= len(args) {
+		return fmt.Errorf("api: missing argument %d", i+1)
+	}
+	if err := json.Unmarshal(args[i], dest); err != nil {
+		return fmt.Errorf("api: argument %d: %w", i+1, err)
+	}
+	return nil
+}

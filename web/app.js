@@ -1,0 +1,295 @@
+'use strict';
+
+// --- Go bridge -----------------------------------------------------
+// Go binds window.mfr as one async function taking a method name;
+// wrap it in the method-shaped API the rest of the code uses.
+const rpc = window.mfr;
+window.mfr = {
+  listFeeds: () => rpc('listFeeds'),
+  listEntries: (filter) => rpc('listEntries', filter || {}),
+  getEntry: (id) => rpc('getEntry', id),
+  addFeed: (url) => rpc('addFeed', url),
+  removeFeed: (id) => rpc('removeFeed', id),
+  markRead: (ids, read) => rpc('markRead', ids, read),
+  syncNow: () => rpc('syncNow'),
+};
+
+const state = {
+  feeds: [],
+  entries: [],
+  feedId: 0, // 0 = all feeds
+  entryId: 0, // currently open entry
+};
+
+// --- theme ---------------------------------------------------------
+// Follows the system until the user cycles the toggle; the choice
+// persists when the webview allows storage.
+const THEME_KEY = 'mfr.theme';
+const THEMES = ['system', 'light', 'dark'];
+
+function storedTheme() {
+  try {
+    return localStorage.getItem(THEME_KEY) || 'system';
+  } catch (err) {
+    return 'system';
+  }
+}
+
+function applyTheme(theme) {
+  const root = document.documentElement;
+  if (theme === 'system') root.removeAttribute('data-theme');
+  else root.setAttribute('data-theme', theme);
+  const btn = document.getElementById('theme-btn');
+  btn.textContent = theme === 'light' ? '\u2600' : theme === 'dark' ? '\u263E' : '\u25D0';
+  btn.title = t('theme.' + theme);
+}
+
+// --- toast ---------------------------------------------------------
+let toastTimer = 0;
+
+function toast(key) {
+  const el = document.getElementById('toast');
+  el.textContent = t(key);
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    el.hidden = true;
+  }, 3000);
+}
+
+// --- formatting ----------------------------------------------------
+
+function formatDate(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+// --- rendering -----------------------------------------------------
+
+function renderFeeds() {
+  const list = document.getElementById('feed-list');
+  list.textContent = '';
+  for (const feed of state.feeds) {
+    const li = document.createElement('li');
+    li.className = 'feed-item' + (feed.id === state.feedId ? ' selected' : '');
+    if (feed.lastError) {
+      li.classList.add('feed-error');
+      li.title = feed.lastError;
+    }
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'feed-btn';
+    btn.addEventListener('click', () => selectFeed(feed.id));
+
+    const name = document.createElement('span');
+    name.className = 'feed-name';
+    name.textContent = feed.title || feed.url;
+    btn.appendChild(name);
+
+    if (feed.unread > 0) {
+      const badge = document.createElement('span');
+      badge.className = 'feed-unread';
+      badge.textContent = String(feed.unread);
+      btn.appendChild(badge);
+    }
+    li.appendChild(btn);
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'feed-remove';
+    remove.textContent = '\u00D7';
+    remove.title = t('feeds.remove');
+    remove.addEventListener('click', () => removeFeed(feed.id));
+    li.appendChild(remove);
+
+    list.appendChild(li);
+  }
+  document.getElementById('feeds-empty').hidden = state.feeds.length > 0;
+}
+
+function renderEntries() {
+  const heading = document.getElementById('entries-heading');
+  const active = state.feeds.find((f) => f.id === state.feedId);
+  heading.textContent = state.feedId === 0 ? t('feeds.all') : active.title || active.url;
+
+  const list = document.getElementById('entry-list');
+  list.textContent = '';
+  for (const entry of state.entries) {
+    const li = document.createElement('li');
+    li.className = 'entry-item';
+    if (!entry.isRead) li.classList.add('unread');
+    if (entry.id === state.entryId) li.classList.add('selected');
+    li.addEventListener('click', () => openEntry(entry.id));
+
+    const title = document.createElement('div');
+    title.className = 'entry-title';
+    title.textContent = entry.title || t('entries.untitled');
+
+    const meta = document.createElement('div');
+    meta.className = 'entry-meta';
+    const parts = [];
+    if (state.feedId === 0) {
+      const feed = state.feeds.find((f) => f.id === entry.feedId);
+      if (feed) parts.push(feed.title || feed.url);
+    }
+    if (entry.author) parts.push(entry.author);
+    if (entry.publishedAt) parts.push(formatDate(entry.publishedAt));
+    meta.textContent = parts.join(' \u00B7 ');
+
+    li.append(title, meta);
+    list.appendChild(li);
+  }
+  document.getElementById('entries-empty').hidden = state.entries.length > 0;
+}
+
+function showReader(entry) {
+  document.getElementById('reader-empty').hidden = true;
+  document.getElementById('reader').hidden = false;
+  document.getElementById('reader-title').textContent = entry.title || t('entries.untitled');
+  document.getElementById('reader-meta').textContent = [
+    entry.author,
+    entry.publishedAt ? formatDate(entry.publishedAt) : '',
+  ]
+    .filter(Boolean)
+    .join(' \u00B7 ');
+  // contentHtml is sanitized by Go (bluemonday) before it gets here.
+  document.getElementById('reader-body').innerHTML = entry.contentHtml || '';
+}
+
+function hideReader() {
+  document.getElementById('reader').hidden = true;
+  document.getElementById('reader-empty').hidden = false;
+}
+
+// --- actions -------------------------------------------------------
+
+async function refreshFeeds() {
+  const res = await window.mfr.listFeeds();
+  state.feeds = res.feeds;
+  renderFeeds();
+}
+
+async function refreshEntries() {
+  const res = await window.mfr.listEntries({ feedId: state.feedId });
+  state.entries = res.entries;
+  renderEntries();
+}
+
+async function selectFeed(id) {
+  state.feedId = id;
+  state.entryId = 0;
+  hideReader();
+  renderFeeds();
+  await refreshEntries();
+}
+
+async function openEntry(id) {
+  try {
+    const res = await window.mfr.getEntry(id);
+    const entry = res.entry;
+    state.entryId = id;
+    showReader(entry);
+    renderEntries();
+    if (!entry.isRead) {
+      await window.mfr.markRead([id], true);
+      await refreshFeeds(); // read state and badges come from the store
+      renderEntries();
+    }
+  } catch (err) {
+    toast('toast.loadFailed');
+  }
+}
+
+async function addFeed(url) {
+  try {
+    await window.mfr.addFeed(url);
+    await refreshFeeds();
+    await window.mfr.syncNow(); // fills title and entries; sync-done refreshes
+  } catch (err) {
+    toast('toast.addFailed');
+  }
+}
+
+async function removeFeed(id) {
+  try {
+    await window.mfr.removeFeed(id);
+    if (state.feedId === id) {
+      state.feedId = 0;
+      state.entryId = 0;
+      hideReader();
+    }
+    await refreshFeeds();
+    await refreshEntries();
+  } catch (err) {
+    toast('toast.removeFailed');
+  }
+}
+
+async function syncNow() {
+  try {
+    await window.mfr.syncNow();
+  } catch (err) {
+    toast('toast.generic');
+  }
+}
+
+// --- events from Go ------------------------------------------------
+
+window.__mfr_emit = (event, data) => {
+  if (event !== 'sync-done') return;
+  if (data && data.error) toast('sync.failed');
+  else toast('sync.done');
+  refreshFeeds()
+    .then(refreshEntries)
+    .catch(() => toast('toast.loadFailed'));
+};
+
+// --- initialization ------------------------------------------------
+
+function init() {
+  applyTranslations();
+  applyTheme(storedTheme());
+
+  document.getElementById('theme-btn').addEventListener('click', () => {
+    const next = THEMES[(THEMES.indexOf(storedTheme()) + 1) % THEMES.length];
+    try {
+      localStorage.setItem(THEME_KEY, next);
+    } catch (err) {
+      // storage unavailable: the mode still applies for this session
+    }
+    applyTheme(next);
+  });
+
+  document.getElementById('sync-btn').addEventListener('click', syncNow);
+
+  document.getElementById('add-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const input = document.getElementById('feed-url');
+    const url = input.value.trim();
+    if (!url) return;
+    input.value = '';
+    addFeed(url);
+  });
+
+  // Links inside articles would navigate the whole window away from
+  // the app; open them externally instead (best effort — the webview
+  // has no popup handler).
+  document.getElementById('reader-body').addEventListener('click', (event) => {
+    const link = event.target.closest('a[href]');
+    if (!link) return;
+    event.preventDefault();
+    try {
+      window.open(link.href, '_blank');
+    } catch (err) {
+      // link stays inert rather than replacing the app
+    }
+  });
+
+  refreshFeeds()
+    .then(refreshEntries)
+    .catch(() => toast('toast.loadFailed'));
+}
+
+init();

@@ -2,19 +2,81 @@
 package main
 
 import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"time"
+
 	"github.com/webview/webview_go"
+
+	"github.com/lupuscoding/mfr/internal/api"
+	"github.com/lupuscoding/mfr/internal/fetch"
+	"github.com/lupuscoding/mfr/internal/store"
+	"github.com/lupuscoding/mfr/web"
 )
 
+const syncInterval = 15 * time.Minute
+
 func main() {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	st, err := openStore()
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	syncer := fetch.NewSyncer(st, fetch.NewClient())
+
 	w := webview.New(false)
 	defer w.Destroy()
 
+	bridge := api.New(ctx, st, syncer, func(event, data string) {
+		w.Dispatch(func() {
+			w.Eval(fmt.Sprintf("window.__mfr_emit(%q, %s)", event, data))
+		})
+	})
+	if err := w.Bind("mfr", bridge.Dispatch); err != nil {
+		log.Fatal(err)
+	}
+
 	w.SetTitle("MFR — Minimalistic Feed Reader")
-	w.SetSize(1024, 768, webview.HintNone)
-	w.SetHtml(`<!doctype html>
-<html>
-  <head><meta charset="utf-8"><title>MFR</title></head>
-  <body><h1>MFR</h1><p>Skeleton — UI comes in milestone 4.</p></body>
-</html>`)
+	w.SetSize(1100, 760, webview.HintNone)
+	page, err := web.Page()
+	if err != nil {
+		log.Fatal(err)
+	}
+	w.SetHtml(page)
+
+	go syncer.Run(ctx, syncInterval)
+
 	w.Run()
+}
+
+// openStore opens the database in the user's data directory.
+func openStore() (*store.Store, error) {
+	dir, err := dataDir()
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, fmt.Errorf("create data dir: %w", err)
+	}
+	return store.Open(filepath.Join(dir, "mfr.db"))
+}
+
+// dataDir resolves $XDG_DATA_HOME/mfr, falling back to
+// ~/.local/share/mfr.
+func dataDir() (string, error) {
+	if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {
+		return filepath.Join(xdg, "mfr"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("locate home dir: %w", err)
+	}
+	return filepath.Join(home, ".local", "share", "mfr"), nil
 }
