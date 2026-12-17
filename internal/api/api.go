@@ -96,6 +96,14 @@ func (a *API) Dispatch(method string, args ...json.RawMessage) (any, error) {
 		return a.markRead(ids, read)
 	case "syncNow":
 		return a.syncNow()
+	case "importOPML":
+		var text string
+		if err := decodeArg(args, 0, &text); err != nil {
+			return nil, err
+		}
+		return a.importOPML(text)
+	case "exportOPML":
+		return a.exportOPML()
 	default:
 		return nil, fmt.Errorf("api: unknown method %q", method)
 	}

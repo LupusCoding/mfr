@@ -12,6 +12,8 @@ window.mfr = {
   removeFeed: (id) => rpc('removeFeed', id),
   markRead: (ids, read) => rpc('markRead', ids, read),
   syncNow: () => rpc('syncNow'),
+  importOPML: (text) => rpc('importOPML', text),
+  exportOPML: () => rpc('exportOPML'),
 };
 
 const state = {
@@ -47,9 +49,9 @@ function applyTheme(theme) {
 // --- toast ---------------------------------------------------------
 let toastTimer = 0;
 
-function toast(key) {
+function toast(key, params) {
   const el = document.getElementById('toast');
-  el.textContent = t(key);
+  el.textContent = t(key, params);
   el.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
@@ -235,6 +237,43 @@ async function syncNow() {
   }
 }
 
+async function importOPML(file) {
+  try {
+    const text = await file.text();
+    const res = await window.mfr.importOPML(text);
+    toast('toast.importDone', { added: res.added, skipped: res.skipped });
+    await refreshFeeds();
+    await window.mfr.syncNow(); // imported feeds have no entries yet
+  } catch (err) {
+    toast('toast.importFailed');
+  }
+}
+
+// --- export modal --------------------------------------------------
+// The webview has no file-download handler, so the document is shown
+// for the user to copy instead of being saved behind their back.
+
+function openExportModal(text) {
+  const ta = document.getElementById('export-text');
+  ta.value = text;
+  document.getElementById('export-modal').hidden = false;
+  ta.focus();
+  ta.select();
+}
+
+function closeExportModal() {
+  document.getElementById('export-modal').hidden = true;
+}
+
+async function exportOPML() {
+  try {
+    const res = await window.mfr.exportOPML();
+    openExportModal(res.opml);
+  } catch (err) {
+    toast('toast.loadFailed');
+  }
+}
+
 // --- events from Go ------------------------------------------------
 
 window.__mfr_emit = (event, data) => {
@@ -271,6 +310,25 @@ function init() {
     if (!url) return;
     input.value = '';
     addFeed(url);
+  });
+
+  document.getElementById('import-btn').addEventListener('click', () => {
+    document.getElementById('import-file').click();
+  });
+
+  document.getElementById('import-file').addEventListener('change', (event) => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (file) importOPML(file);
+  });
+
+  document.getElementById('export-btn').addEventListener('click', exportOPML);
+  document.getElementById('export-close').addEventListener('click', closeExportModal);
+  document.getElementById('export-modal').addEventListener('click', (event) => {
+    if (event.target.id === 'export-modal') closeExportModal(); // backdrop
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeExportModal();
   });
 
   // Links inside articles would navigate the whole window away from

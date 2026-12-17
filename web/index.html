@@ -9,6 +9,8 @@
   <header class="topbar">
     <span class="brand">MFR</span>
     <div class="topbar-actions">
+      <button id="import-btn" class="btn" type="button" data-i18n="opml.import" data-i18n-title="opml.import"></button>
+      <button id="export-btn" class="btn" type="button" data-i18n="opml.export" data-i18n-title="opml.export"></button>
       <button id="theme-btn" class="btn" type="button"></button>
       <button id="sync-btn" class="btn" type="button" data-i18n-title="sync.now">&#10227;</button>
     </div>
@@ -39,6 +41,18 @@
       </div>
     </article>
   </main>
+
+  <input type="file" id="import-file" accept=".opml,.xml,text/xml,application/xml" hidden>
+
+  <div id="export-modal" class="modal" hidden>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="export-title">
+      <h2 id="export-title" class="modal-title" data-i18n="opml.exportTitle"></h2>
+      <textarea id="export-text" class="modal-text" readonly rows="14" spellcheck="false"></textarea>
+      <div class="modal-actions">
+        <button id="export-close" class="btn" type="button" data-i18n="common.close"></button>
+      </div>
+    </div>
+  </div>
 
   <div id="toast" class="toast" hidden></div>
 

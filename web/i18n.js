@@ -19,11 +19,15 @@ const MESSAGES = {
     'entries.empty': 'No entries.',
     'entries.untitled': 'Untitled',
     'reader.empty': 'Select an entry to read.',
-    'reader.noDate': 'No date',
+    'opml.import': 'Import OPML',
+    'opml.export': 'Export OPML',
+    'opml.exportTitle': 'OPML export',
+    'common.close': 'Close',
     'toast.addFailed': 'Could not add feed',
     'toast.loadFailed': 'Could not load data',
     'toast.removeFailed': 'Could not remove feed',
-    'toast.markFailed': 'Could not update read state',
+    'toast.importDone': 'Imported {added} feeds, skipped {skipped}',
+    'toast.importFailed': 'Could not import OPML',
     'toast.generic': 'Something went wrong',
   },
 };
@@ -32,11 +36,19 @@ const MESSAGES = {
 // MESSAGES holds more than English.
 const LANG = 'en';
 
-function t(key) {
+// t returns the translated string for key. params replaces {name}
+// placeholders, e.g. t('toast.importDone', {added: 3, skipped: 1}).
+function t(key, params) {
   const table = MESSAGES[LANG] || MESSAGES.en;
-  if (table[key] !== undefined) return table[key];
-  if (MESSAGES.en[key] !== undefined) return MESSAGES.en[key];
-  return key;
+  let text = table[key];
+  if (text === undefined) text = MESSAGES.en[key];
+  if (text === undefined) return key;
+  if (params) {
+    for (const [name, value] of Object.entries(params)) {
+      text = text.replace('{' + name + '}', String(value));
+    }
+  }
+  return text;
 }
 
 // Fills every element carrying a translation attribute. Dynamic content

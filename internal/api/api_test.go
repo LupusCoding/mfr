@@ -28,10 +28,13 @@ type fakeRepo struct {
 	listEntriesErr error
 
 	addedURL   string
+	addedTitle string
+	addedSite  string
 	deletedID  int64
 	gotFilter  store.EntryFilter
 	markedIDs  []int64
 	markedRead bool
+	exists     map[string]bool // URLs whose AddFeed fails with ErrFeedExists
 }
 
 func (f *fakeRepo) ListFeeds(context.Context) ([]store.Feed, error) {
@@ -42,12 +45,15 @@ func (f *fakeRepo) UnreadCounts(context.Context) (map[int64]int, error) {
 	return f.counts, f.countsErr
 }
 
-func (f *fakeRepo) AddFeed(_ context.Context, url, _, _ string) (*store.Feed, error) {
-	f.addedURL = url
+func (f *fakeRepo) AddFeed(_ context.Context, url, title, siteURL string) (*store.Feed, error) {
+	f.addedURL, f.addedTitle, f.addedSite = url, title, siteURL
 	if f.addErr != nil {
 		return nil, f.addErr
 	}
-	return &store.Feed{ID: 42, URL: url}, nil
+	if f.exists[url] {
+		return nil, store.ErrFeedExists
+	}
+	return &store.Feed{ID: 42, URL: url, Title: title, SiteURL: siteURL}, nil
 }
 
 func (f *fakeRepo) DeleteFeed(_ context.Context, id int64) error {
@@ -251,6 +257,70 @@ func TestDispatch_MarkRead_PassesIDsAndFlag(t *testing.T) {
 			assert.Equal(t, tt.read, repo.markedRead)
 		})
 	}
+}
+
+func TestDispatch_ImportOPML_AddsNewAndSkipsExisting(t *testing.T) {
+	repo := &fakeRepo{exists: map[string]bool{"https://old.example/rss.xml": true}}
+	a := api.New(context.Background(), repo, nil, nil)
+	doc := `<opml version="2.0"><body>
+		<outline text="Old" xmlUrl="https://old.example/rss.xml"/>
+		<outline text="New" xmlUrl="https://new.example/feed" htmlUrl="https://new.example"/>
+	</body></opml>`
+
+	res, err := dispatch(t, a, "importOPML", doc)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"added": 1, "skipped": 1}`, mustJSON(t, res))
+	// The last attempted feed carries its OPML metadata into the store.
+	assert.Equal(t, "https://new.example/feed", repo.addedURL)
+	assert.Equal(t, "New", repo.addedTitle)
+	assert.Equal(t, "https://new.example", repo.addedSite)
+}
+
+func TestDispatch_ImportOPML_Malformed_Errors(t *testing.T) {
+	a := api.New(context.Background(), &fakeRepo{}, nil, nil)
+
+	_, err := dispatch(t, a, "importOPML", `<opml><body><outline`)
+
+	require.ErrorContains(t, err, "parse")
+}
+
+func TestDispatch_ImportOPML_StoreError_Propagates(t *testing.T) {
+	want := errors.New("db down")
+	a := api.New(context.Background(), &fakeRepo{addErr: want}, nil, nil)
+	doc := `<opml version="2.0"><body><outline text="X" xmlUrl="https://x.example/feed"/></body></opml>`
+
+	_, err := dispatch(t, a, "importOPML", doc)
+
+	require.ErrorIs(t, err, want)
+}
+
+func TestDispatch_ExportOPML_SerializesFeeds(t *testing.T) {
+	repo := &fakeRepo{feeds: []store.Feed{
+		{ID: 1, URL: "https://a.example/feed", Title: "A", SiteURL: "https://a.example"},
+		{ID: 2, URL: "https://b.example/feed", Title: "B"},
+	}}
+	a := api.New(context.Background(), repo, nil, nil)
+
+	res, err := dispatch(t, a, "exportOPML")
+	require.NoError(t, err)
+
+	var out struct {
+		OPML string `json:"opml"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(mustJSON(t, res)), &out))
+	assert.Contains(t, out.OPML, `<opml version="2.0">`)
+	assert.Contains(t, out.OPML, `xmlUrl="https://a.example/feed"`)
+	assert.Contains(t, out.OPML, `xmlUrl="https://b.example/feed"`)
+	assert.Contains(t, out.OPML, `htmlUrl="https://a.example"`)
+}
+
+func TestDispatch_ExportOPML_RepositoryError_Propagates(t *testing.T) {
+	want := errors.New("db down")
+	a := api.New(context.Background(), &fakeRepo{listErr: want}, nil, nil)
+
+	_, err := dispatch(t, a, "exportOPML")
+
+	require.ErrorIs(t, err, want)
 }
 
 // blockingSyncer simulates a long-running sync.
