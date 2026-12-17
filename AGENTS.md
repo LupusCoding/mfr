@@ -47,6 +47,18 @@ SOLID and clean code are prerequisites, not aspirations.
   `store.Repository`, `fetch` → `store` interfaces, never on concrete
   SQLite/webview types outside their own package.
 
+### Git & commits
+- Use **Conventional Commits**: `type(scope)!: summary`, with types
+  `feat`, `fix`, `docs`, `refactor`, `test`, `build`, `ci`, `perf`,
+  `style`, `chore`.
+- Summary line: lowercase, imperative mood ("add", not "added"), no
+  trailing period, ≤ 72 characters.
+- Explain **why** in the body when it isn't obvious; wrap at 72 chars.
+- Keep commits atomic: one concern per commit, never mix unrelated
+  changes.
+- Mark breaking changes with `!` after the scope and a
+  `BREAKING CHANGE:` footer.
+
 ### Clean code
 - Follow standard Go: `gofmt`, `go vet` clean; idiomatic naming;
   no unused code — delete it, git keeps history.
