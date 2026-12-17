@@ -1,0 +1,153 @@
+package fetch_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lupuscoding/mfr/internal/fetch"
+	"github.com/lupuscoding/mfr/internal/store"
+)
+
+func newTestStore(t *testing.T) *store.Store {
+	t.Helper()
+	s, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, s.Close()) })
+	return s
+}
+
+func TestSync_UpdatesStoreFromRemote(t *testing.T) {
+	ctx := context.Background()
+	srv := serveFile(t, "rss.xml")
+	s := newTestStore(t)
+
+	feed, err := s.AddFeed(ctx, srv.URL, "", "") // title unknown until first sync
+	require.NoError(t, err)
+
+	require.NoError(t, fetch.NewSyncer(s, fetch.NewClient()).Sync(ctx))
+
+	got, err := s.GetFeed(ctx, feed.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Example News", got.Title, "title discovered on first sync")
+	assert.Equal(t, "https://example.com/", got.SiteURL)
+	assert.Empty(t, got.LastError)
+	assert.False(t, got.LastFetchedAt.IsZero())
+
+	entries, err := s.ListEntries(ctx, store.EntryFilter{FeedID: feed.ID})
+	require.NoError(t, err)
+	require.Len(t, entries, 3)
+	// Newest first: Second (Apr 2), First (Apr 1), undated Third last.
+	assert.Equal(t, "https://example.com/2", entries[0].GUID)
+	assert.Equal(t, "https://example.com/1?guid=1", entries[1].GUID)
+	assert.Equal(t, "Third article", entries[2].Title)
+}
+
+func TestSync_BrokenFeed_DoesNotBlockOthers(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+
+	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	t.Cleanup(broken.Close)
+	good := serveFile(t, "rss.xml")
+
+	// The broken feed is listed first, so it must not abort the run.
+	brokenFeed, err := s.AddFeed(ctx, broken.URL, "", "")
+	require.NoError(t, err)
+	goodFeed, err := s.AddFeed(ctx, good.URL, "", "")
+	require.NoError(t, err)
+
+	require.NoError(t, fetch.NewSyncer(s, fetch.NewClient()).Sync(ctx))
+
+	b, err := s.GetFeed(ctx, brokenFeed.ID)
+	require.NoError(t, err)
+	assert.Contains(t, b.LastError, "500", "failure recorded on the broken feed")
+
+	g, err := s.GetFeed(ctx, goodFeed.ID)
+	require.NoError(t, err)
+	assert.Empty(t, g.LastError)
+	entries, err := s.ListEntries(ctx, store.EntryFilter{FeedID: goodFeed.ID})
+	require.NoError(t, err)
+	assert.Len(t, entries, 3, "good feed still synced")
+}
+
+func TestSync_EmptyStore_NoError(t *testing.T) {
+	require.NoError(t, fetch.NewSyncer(newTestStore(t), fetch.NewClient()).Sync(context.Background()))
+}
+
+// failingStore fails ListFeeds; any other call is a test bug.
+type failingStore struct{ err error }
+
+func (f *failingStore) ListFeeds(context.Context) ([]store.Feed, error) { return nil, f.err }
+func (f *failingStore) UpsertEntries(context.Context, int64, []store.Entry) error {
+	panic("unexpected UpsertEntries")
+}
+func (f *failingStore) SetFeedResult(context.Context, int64, time.Time, string) error {
+	panic("unexpected SetFeedResult")
+}
+func (f *failingStore) UpdateFeedMeta(context.Context, int64, string, string) error {
+	panic("unexpected UpdateFeedMeta")
+}
+
+func TestSync_ListFeedsError_Propagates(t *testing.T) {
+	want := errors.New("db exploded")
+
+	err := fetch.NewSyncer(&failingStore{err: want}, fetch.NewClient()).Sync(context.Background())
+
+	require.ErrorIs(t, err, want)
+}
+
+// signalingStore reports the first ListFeeds call and holds no feeds.
+type signalingStore struct{ listed chan struct{} }
+
+func (s *signalingStore) ListFeeds(context.Context) ([]store.Feed, error) {
+	select {
+	case s.listed <- struct{}{}:
+	default:
+	}
+	return nil, nil
+}
+func (s *signalingStore) UpsertEntries(context.Context, int64, []store.Entry) error {
+	panic("unexpected UpsertEntries")
+}
+func (s *signalingStore) SetFeedResult(context.Context, int64, time.Time, string) error {
+	panic("unexpected SetFeedResult")
+}
+func (s *signalingStore) UpdateFeedMeta(context.Context, int64, string, string) error {
+	panic("unexpected UpdateFeedMeta")
+}
+
+func TestRun_SyncsInitiallyAndStopsOnCancel(t *testing.T) {
+	st := &signalingStore{listed: make(chan struct{}, 1)}
+	syncer := fetch.NewSyncer(st, fetch.NewClient())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		syncer.Run(ctx, time.Hour) // long interval: only the initial sync runs
+		close(done)
+	}()
+
+	select {
+	case <-st.listed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not perform the initial sync")
+	}
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not stop after cancel")
+	}
+}

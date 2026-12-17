@@ -114,6 +114,26 @@ func TestSetFeedResult_RecordsFetchOutcome(t *testing.T) {
 	assert.Empty(t, got.LastError)
 }
 
+func TestUpdateFeedMeta_OverwritesFields(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+
+	feed, err := s.AddFeed(ctx, "https://example.com/feed.xml", "Old title", "https://old.example")
+	require.NoError(t, err)
+
+	require.NoError(t, s.UpdateFeedMeta(ctx, feed.ID, "New title", "https://new.example"))
+
+	got, err := s.GetFeed(ctx, feed.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "New title", got.Title)
+	assert.Equal(t, "https://new.example", got.SiteURL)
+}
+
+func TestUpdateFeedMeta_UnknownID_NotFound(t *testing.T) {
+	err := newTestStore(t).UpdateFeedMeta(context.Background(), 999, "x", "y")
+	require.ErrorIs(t, err, store.ErrNotFound)
+}
+
 func TestSetFeedResult_UnknownID_NotFound(t *testing.T) {
 	s := newTestStore(t)
 

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Atom Example</title>
+  <link href="https://example.org/"/>
+  <updated>2024-04-03T18:30:02Z</updated>
+  <author>
+    <name>Grace Hopper</name>
+  </author>
+  <id>urn:uuid:60a76c80-d399-11d9-b93c-0003939e0af6</id>
+  <entry>
+    <title>Atom entry one</title>
+    <link href="https://example.org/1"/>
+    <id>urn:atom:1</id>
+    <published>2024-04-03T12:00:00Z</published>
+    <updated>2024-04-03T18:30:02Z</updated>
+    <author>
+      <name>Alan Turing</name>
+    </author>
+    <content type="html">&lt;p&gt;Atom body&lt;/p&gt;</content>
+  </entry>
+  <entry>
+    <title>Atom entry two</title>
+    <link href="https://example.org/2"/>
+    <id>urn:atom:2</id>
+    <updated>2024-04-02T09:00:00Z</updated>
+    <summary>Only a summary</summary>
+  </entry>
+</feed>

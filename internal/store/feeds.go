@@ -88,6 +88,18 @@ func (s *Store) SetFeedResult(ctx context.Context, id int64, fetchedAt time.Time
 	return affectedOne(res, fmt.Errorf("%w: feed %d", ErrNotFound, id))
 }
 
+// UpdateFeedMeta refreshes the metadata discovered during a fetch.
+// Empty values overwrite existing ones; the last parse wins.
+func (s *Store) UpdateFeedMeta(ctx context.Context, id int64, title, siteURL string) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE feeds SET title = ?, site_url = ? WHERE id = ?`,
+		title, siteURL, id)
+	if err != nil {
+		return fmt.Errorf("store: update feed meta: %w", err)
+	}
+	return affectedOne(res, fmt.Errorf("%w: feed %d", ErrNotFound, id))
+}
+
 func scanFeed(row interface{ Scan(...any) error }) (*Feed, error) {
 	var (
 		f         Feed
