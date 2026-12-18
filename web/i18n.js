@@ -26,6 +26,7 @@ const MESSAGES = {
     'toast.addFailed': 'Could not add feed',
     'toast.loadFailed': 'Could not load data',
     'toast.removeFailed': 'Could not remove feed',
+    'toast.markFailed': 'Could not update read state',
     'toast.importDone': 'Imported {added} feeds, skipped {skipped}',
     'toast.importFailed': 'Could not import OPML',
     'toast.generic': 'Something went wrong',

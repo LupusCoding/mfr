@@ -144,6 +144,9 @@ function renderEntries() {
     list.appendChild(li);
   }
   document.getElementById('entries-empty').hidden = state.entries.length > 0;
+
+  const selected = list.querySelector('.entry-item.selected');
+  if (selected) selected.scrollIntoView({ block: 'nearest' });
 }
 
 function showReader(entry) {
@@ -237,6 +240,31 @@ async function syncNow() {
   }
 }
 
+// --- keyboard -------------------------------------------------------
+
+// moveSelection walks the entry list and opens the entry it lands on,
+// the same as clicking it.
+function moveSelection(delta) {
+  if (state.entries.length === 0) return;
+  let idx = state.entries.findIndex((e) => e.id === state.entryId);
+  idx = Math.min(Math.max(idx + delta, 0), state.entries.length - 1);
+  openEntry(state.entries[idx].id);
+}
+
+async function toggleRead() {
+  const entry = state.entries.find((e) => e.id === state.entryId);
+  if (!entry) return;
+  try {
+    const read = !entry.isRead;
+    await window.mfr.markRead([entry.id], read);
+    entry.isRead = read;
+    renderEntries();
+    await refreshFeeds(); // badges come from the store
+  } catch (err) {
+    toast('toast.markFailed');
+  }
+}
+
 async function importOPML(file) {
   try {
     const text = await file.text();
@@ -327,8 +355,35 @@ function init() {
   document.getElementById('export-modal').addEventListener('click', (event) => {
     if (event.target.id === 'export-modal') closeExportModal(); // backdrop
   });
+
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') closeExportModal();
+    if (event.key === 'Escape') {
+      closeExportModal();
+      return;
+    }
+    // Never hijack typing, modifier combos, or keys behind the modal.
+    if (!document.getElementById('export-modal').hidden) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const el = event.target;
+    if (el.closest && el.closest('input, textarea, select, [contenteditable]')) return;
+    switch (event.key) {
+      case 'j':
+        event.preventDefault();
+        moveSelection(1);
+        break;
+      case 'k':
+        event.preventDefault();
+        moveSelection(-1);
+        break;
+      case 'm':
+        event.preventDefault();
+        toggleRead();
+        break;
+      case 'r':
+        event.preventDefault();
+        syncNow();
+        break;
+    }
   });
 
   // Links inside articles would navigate the whole window away from
