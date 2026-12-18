@@ -25,4 +25,32 @@ interval, create `~/.config/mfr/config.json` (or
     {"syncIntervalMinutes": 30}
 
 Omitted or non-positive values fall back to the default. Unknown keys
-are reported on startup instead of being silently ignored.
+are reported on startup instead of being silently ignored. The
+effective interval is printed on startup, e.g.
+`mfr: background sync every 15m0s`.
+
+## Keyboard shortcuts
+
+| Key | Action |
+|---|---|
+| `j` / `k` | Next / previous entry — opens it and marks it read |
+| `m` | Toggle read / unread of the open entry |
+| `r` | Sync now |
+| `Esc` | Close the export dialog |
+
+`j`/`k` follow the vim convention used by Google Reader, Feedly and
+friends. Shortcuts are ignored while you are typing in a text field.
+
+## Syncing
+
+All three triggers run the **same sync** — fetch every feed, store new
+articles, record per-feed errors, then refresh the lists and show a
+"Sync complete" toast:
+
+- once at startup,
+- in the background every `syncIntervalMinutes` (default 15),
+- on demand with `r` or the refresh button in the header.
+
+If no feed published anything new, the only visible change is the brief
+toast. To verify the background ticker, set a short interval, restart,
+and check the startup log line.
