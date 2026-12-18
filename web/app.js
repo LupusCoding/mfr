@@ -13,6 +13,8 @@ window.mfr = {
   markRead: (ids, read) => rpc('markRead', ids, read),
   syncNow: () => rpc('syncNow'),
   syncStatus: () => rpc('syncStatus'),
+  settingsGet: () => rpc('settingsGet'),
+  settingsSave: (req) => rpc('settingsSave', req),
   importOPML: (text) => rpc('importOPML', text),
   exportOPML: () => rpc('exportOPML'),
 };
@@ -310,6 +312,50 @@ async function exportOPML() {
   }
 }
 
+// --- settings modal ------------------------------------------------
+
+// anyModalOpen reports whether a modal is in front of the app, so
+// shortcuts stay out of the way while one is up.
+function anyModalOpen() {
+  return (
+    !document.getElementById('settings-modal').hidden ||
+    !document.getElementById('export-modal').hidden
+  );
+}
+
+async function openSettings() {
+  const modal = document.getElementById('settings-modal');
+  try {
+    const res = await window.mfr.settingsGet();
+    document.getElementById('setting-interval').value = res.syncIntervalMinutes;
+    document.getElementById('setting-retention').value = res.retentionDays;
+  } catch (err) {
+    toast('toast.loadFailed');
+    return;
+  }
+  modal.hidden = false;
+  document.getElementById('setting-interval').focus();
+}
+
+function closeSettings() {
+  document.getElementById('settings-modal').hidden = true;
+}
+
+async function saveSettings(event) {
+  event.preventDefault();
+  const req = {
+    syncIntervalMinutes: Number(document.getElementById('setting-interval').value),
+    retentionDays: Number(document.getElementById('setting-retention').value),
+  };
+  try {
+    await window.mfr.settingsSave(req);
+    toast('settings.saved');
+    closeSettings();
+  } catch (err) {
+    toast('settings.saveFailed');
+  }
+}
+
 // --- last synced ---------------------------------------------------
 
 function renderLastSynced() {
@@ -383,7 +429,14 @@ function init() {
     addFeed(url);
   });
 
-  document.getElementById('import-btn').addEventListener('click', () => {
+  document.getElementById('settings-btn').addEventListener('click', openSettings);
+  document.getElementById('settings-form').addEventListener('submit', saveSettings);
+  document.getElementById('settings-cancel').addEventListener('click', closeSettings);
+  document.getElementById('settings-modal').addEventListener('click', (event) => {
+    if (event.target.id === 'settings-modal') closeSettings(); // backdrop
+  });
+
+  document.getElementById('settings-import').addEventListener('click', () => {
     document.getElementById('import-file').click();
   });
 
@@ -393,7 +446,7 @@ function init() {
     if (file) importOPML(file);
   });
 
-  document.getElementById('export-btn').addEventListener('click', exportOPML);
+  document.getElementById('settings-export').addEventListener('click', exportOPML);
   document.getElementById('export-close').addEventListener('click', closeExportModal);
   document.getElementById('export-modal').addEventListener('click', (event) => {
     if (event.target.id === 'export-modal') closeExportModal(); // backdrop
@@ -401,11 +454,12 @@ function init() {
 
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
+      closeSettings();
       closeExportModal();
       return;
     }
-    // Never hijack typing, modifier combos, or keys behind the modal.
-    if (!document.getElementById('export-modal').hidden) return;
+    // Never hijack typing, modifier combos, or keys behind a modal.
+    if (anyModalOpen()) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const el = event.target;
     if (el.closest && el.closest('input, textarea, select, [contenteditable]')) return;

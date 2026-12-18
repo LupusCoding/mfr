@@ -10,8 +10,7 @@
     <span class="brand">MFR</span>
     <div class="topbar-actions">
       <span id="last-synced" class="last-synced" hidden></span>
-      <button id="import-btn" class="btn" type="button" data-i18n="opml.import" data-i18n-title="opml.import"></button>
-      <button id="export-btn" class="btn" type="button" data-i18n="opml.export" data-i18n-title="opml.export"></button>
+      <button id="settings-btn" class="btn" type="button" data-i18n-title="settings.title">&#9881;</button>
       <button id="theme-btn" class="btn" type="button"></button>
       <button id="sync-btn" class="btn" type="button" data-i18n-title="sync.now">&#10227;</button>
     </div>
@@ -44,6 +43,31 @@
   </main>
 
   <input type="file" id="import-file" accept=".opml,.xml,text/xml,application/xml" hidden>
+
+  <div id="settings-modal" class="modal" hidden>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <h2 id="settings-title" class="modal-title" data-i18n="settings.title"></h2>
+      <form id="settings-form" autocomplete="off">
+        <label class="field">
+          <span data-i18n="settings.syncInterval"></span>
+          <input id="setting-interval" type="number" min="1" max="1440" required>
+        </label>
+        <label class="field">
+          <span data-i18n="settings.retentionDays"></span>
+          <input id="setting-retention" type="number" min="1" max="90" required>
+        </label>
+        <p class="field-note" data-i18n="settings.retentionNote"></p>
+        <div class="modal-actions modal-actions-start">
+          <button id="settings-import" class="btn" type="button" data-i18n="opml.import"></button>
+          <button id="settings-export" class="btn" type="button" data-i18n="opml.export"></button>
+        </div>
+        <div class="modal-actions">
+          <button id="settings-cancel" class="btn" type="button" data-i18n="common.close"></button>
+          <button id="settings-save" class="btn primary" type="submit" data-i18n="settings.save"></button>
+        </div>
+      </form>
+    </div>
+  </div>
 
   <div id="export-modal" class="modal" hidden>
     <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="export-title">
