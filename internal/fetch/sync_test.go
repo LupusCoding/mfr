@@ -44,10 +44,39 @@ func TestSync_UpdatesStoreFromRemote(t *testing.T) {
 	entries, err := s.ListEntries(ctx, store.EntryFilter{FeedID: feed.ID})
 	require.NoError(t, err)
 	require.Len(t, entries, 3)
-	// Newest first: Second (Apr 2), First (Apr 1), undated Third last.
-	assert.Equal(t, "https://example.com/2", entries[0].GUID)
-	assert.Equal(t, "https://example.com/1?guid=1", entries[1].GUID)
-	assert.Equal(t, "Third article", entries[2].Title)
+	// Newest first: Third was undated and is now stamped with the pull
+	// time (today), so it leads; then Second (Apr 2), First (Apr 1).
+	assert.Equal(t, "Third article", entries[0].Title)
+	assert.Equal(t, "https://example.com/2", entries[1].GUID)
+	assert.Equal(t, "https://example.com/1?guid=1", entries[2].GUID)
+}
+
+// An entry without a publication date is dated when it is pulled, so
+// the retention window can delete it like any other entry instead of
+// keeping it forever.
+func TestSync_UndatedEntry_DatedAtPullTime(t *testing.T) {
+	ctx := context.Background()
+	srv := serveFile(t, "rss.xml")
+	s := newTestStore(t)
+	feed, err := s.AddFeed(ctx, srv.URL, "", "")
+	require.NoError(t, err)
+
+	before := time.Now()
+	require.NoError(t, fetch.NewSyncer(s, fetch.NewClient()).Sync(ctx))
+	after := time.Now()
+
+	entries, err := s.ListEntries(ctx, store.EntryFilter{FeedID: feed.ID})
+	require.NoError(t, err)
+	var undated *store.Entry
+	for i := range entries {
+		if entries[i].Title == "Third article" {
+			undated = &entries[i]
+		}
+	}
+	require.NotNil(t, undated, "fixture entry missing")
+	// published_at has second precision, so compare unix seconds.
+	assert.GreaterOrEqual(t, undated.PublishedAt.Unix(), before.Unix())
+	assert.LessOrEqual(t, undated.PublishedAt.Unix(), after.Unix())
 }
 
 func TestSync_BrokenFeed_DoesNotBlockOthers(t *testing.T) {

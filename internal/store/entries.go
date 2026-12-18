@@ -54,7 +54,12 @@ func (s *Store) UpsertEntries(ctx context.Context, feedID int64, entries []Entry
 }
 
 // upsertEntrySQL deliberately omits is_read from the update set so a
-// re-sync never resets the reader's read state.
+// re-sync never resets the reader's read state. published_at is
+// first-write-wins: the date is stamped once (undated entries get the
+// pull time, so retention can age them out) and later syncs never
+// move it — otherwise a pull-dated entry would be refreshed to "now"
+// on every sync and never leave the top of the list. A feed
+// correcting a date it already published is ignored.
 const upsertEntrySQL = `INSERT INTO entries
 	(feed_id, guid, title, link, author, published_at, content_html)
 	VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -62,7 +67,8 @@ const upsertEntrySQL = `INSERT INTO entries
 		title = excluded.title,
 		link = excluded.link,
 		author = excluded.author,
-		published_at = excluded.published_at,
+		published_at = CASE WHEN entries.published_at = 0
+			THEN excluded.published_at ELSE entries.published_at END,
 		content_html = excluded.content_html`
 
 // ListEntries returns matching entries, newest published first.

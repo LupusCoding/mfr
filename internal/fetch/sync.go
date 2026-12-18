@@ -93,7 +93,8 @@ func (s *Syncer) Sync(ctx context.Context) error {
 
 // syncFeed refreshes one feed: remote content wins for metadata and
 // entries, while read state stays untouched (store's job). Entries
-// older than the cutoff are not stored in the first place.
+// older than the cutoff are not stored in the first place, and
+// undated ones are stamped with the pull time so they age out too.
 func (s *Syncer) syncFeed(ctx context.Context, f store.Feed, cutoff time.Time) error {
 	at := time.Now()
 	parsed, err := s.client.Fetch(ctx, f.URL)
@@ -105,7 +106,8 @@ func (s *Syncer) syncFeed(ctx context.Context, f store.Feed, cutoff time.Time) e
 	if err := s.store.UpdateFeedMeta(ctx, f.ID, parsed.Title, parsed.SiteURL); err != nil {
 		return fmt.Errorf("fetch: update feed %d: %w", f.ID, err)
 	}
-	if err := s.store.UpsertEntries(ctx, f.ID, withinRetention(parsed.Entries, cutoff)); err != nil {
+	entries := dateUndated(withinRetention(parsed.Entries, cutoff), at)
+	if err := s.store.UpsertEntries(ctx, f.ID, entries); err != nil {
 		return fmt.Errorf("fetch: upsert entries of feed %d: %w", f.ID, err)
 	}
 	return s.store.SetFeedResult(ctx, f.ID, at, "")
@@ -124,6 +126,21 @@ func withinRetention(entries []store.Entry, cutoff time.Time) []store.Entry {
 		}
 	}
 	return kept
+}
+
+// dateUndated stamps entries the feed gave no date for with the pull
+// time, so retention can age them out like any other entry. It
+// returns a new slice instead of mutating in place. The store keeps
+// the first date it wrote, so re-syncing never moves the stamp.
+func dateUndated(entries []store.Entry, at time.Time) []store.Entry {
+	out := make([]store.Entry, len(entries))
+	copy(out, entries)
+	for i := range out {
+		if out[i].PublishedAt.IsZero() {
+			out[i].PublishedAt = at
+		}
+	}
+	return out
 }
 
 // Schedule configures the background sync loop.

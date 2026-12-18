@@ -40,6 +40,42 @@ func TestUpsertEntries_RoundTrip(t *testing.T) {
 	assert.False(t, got.IsRead, "new entries start unread")
 }
 
+// published_at is written once: undated entries are stamped with the
+// pull time, and a later sync must never move that stamp — or the
+// entry would stay at the top of the list and never age out of
+// retention.
+func TestUpsertEntries_PublishedAtWrittenOnce(t *testing.T) {
+	first := time.Date(2024, 5, 1, 10, 0, 0, 0, time.UTC)
+	second := time.Date(2024, 6, 2, 9, 30, 0, 0, time.UTC)
+	tests := []struct {
+		name  string
+		first time.Time
+		next  time.Time
+		want  time.Time
+	}{
+		{"undated row is healed by the next date", time.Time{}, first, first},
+		{"a later correction is ignored", first, second, first},
+		{"a missing date does not clear it", first, time.Time{}, first},
+		{"the same date is kept", first, first, first},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			s := newTestStore(t)
+			feed := seedFeed(t, s)
+
+			require.NoError(t, s.UpsertEntries(ctx, feed.ID, []store.Entry{{GUID: "g1", PublishedAt: tt.first}}))
+			require.NoError(t, s.UpsertEntries(ctx, feed.ID, []store.Entry{{GUID: "g1", Title: "refreshed", PublishedAt: tt.next}}))
+
+			entries := listEntries(t, s, store.EntryFilter{FeedID: feed.ID})
+			require.Len(t, entries, 1)
+			assert.True(t, entries[0].PublishedAt.Equal(tt.want),
+				"got %v, want %v", entries[0].PublishedAt, tt.want)
+			assert.Equal(t, "refreshed", entries[0].Title, "other fields still refresh")
+		})
+	}
+}
+
 func TestPruneEntries_DeletesOnlyEntriesOlderThanCutoff(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
