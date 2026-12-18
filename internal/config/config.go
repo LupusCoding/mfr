@@ -22,13 +22,17 @@ const (
 	DefaultRetentionDays = 30
 	// MaxRetentionDays caps the retention window.
 	MaxRetentionDays = 90
+	// DefaultTheme follows the system color scheme until the user
+	// picks one explicitly.
+	DefaultTheme = "system"
 )
 
 // Config holds the settings read from the configuration file. A zero
 // value (no file, or fields left out) means "use the defaults".
 type Config struct {
-	SyncIntervalMinutes int `json:"syncIntervalMinutes"`
-	RetentionDays       int `json:"retentionDays"`
+	SyncIntervalMinutes int    `json:"syncIntervalMinutes"`
+	RetentionDays       int    `json:"retentionDays"`
+	Theme               string `json:"theme"`
 }
 
 // Load reads the JSON configuration at path. A missing file is not an
@@ -70,6 +74,12 @@ func (c Config) Validate() error {
 	if c.RetentionDays < 1 || c.RetentionDays > MaxRetentionDays {
 		return fmt.Errorf("config: retentionDays must be between 1 and %d, got %d", MaxRetentionDays, c.RetentionDays)
 	}
+	switch c.Theme {
+	case "", DefaultTheme, "light", "dark":
+	default:
+		return fmt.Errorf("config: theme must be %q, %q or %q, got %q",
+			DefaultTheme, "light", "dark", c.Theme)
+	}
 	return nil
 }
 
@@ -104,6 +114,13 @@ func (c Config) withDefaults() Config {
 	if c.RetentionDays > MaxRetentionDays {
 		c.RetentionDays = MaxRetentionDays
 	}
+	switch c.Theme {
+	case "light", "dark":
+	default:
+		// Unknown or unset themes fall back to following the system,
+		// matching how out-of-range numbers fall back to defaults.
+		c.Theme = DefaultTheme
+	}
 	return c
 }
 
@@ -136,18 +153,24 @@ func (s *Store) Get() Config {
 	return s.cfg
 }
 
-// Save validates cfg, persists it, updates the live view, and wakes
-// the scheduler. Invalid values leave everything unchanged.
+// Save validates cfg, persists it, and updates the live view. The
+// scheduler is woken only when the sync interval changed — every
+// other setting is read live on each sync, and re-arming the timer
+// would postpone the next sync for no reason (a theme toggle must
+// not delay a sync). Invalid values leave everything unchanged.
 func (s *Store) Save(cfg Config) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := Save(s.path, cfg); err != nil {
 		return err
 	}
+	intervalChanged := s.cfg.SyncInterval() != cfg.SyncInterval()
 	s.cfg = cfg
-	select {
-	case s.wake <- struct{}{}:
-	default: // a wake is already pending; one is enough
+	if intervalChanged {
+		select {
+		case s.wake <- struct{}{}:
+		default: // a wake is already pending; one is enough
+		}
 	}
 	return nil
 }

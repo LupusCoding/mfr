@@ -120,6 +120,8 @@ func (a *API) Dispatch(method string, args ...json.RawMessage) (any, error) {
 		return a.settingsGet()
 	case "settingsSave":
 		return a.settingsSave(args)
+	case "setTheme":
+		return a.setTheme(args)
 	case "syncStatus":
 		return a.syncStatus()
 	case "importOPML":

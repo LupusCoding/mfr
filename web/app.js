@@ -15,6 +15,7 @@ window.mfr = {
   syncStatus: () => rpc('syncStatus'),
   settingsGet: () => rpc('settingsGet'),
   settingsSave: (req) => rpc('settingsSave', req),
+  setTheme: (theme) => rpc('setTheme', theme),
   importOPML: (text) => rpc('importOPML', text),
   exportOPML: () => rpc('exportOPML'),
 };
@@ -28,26 +29,44 @@ const state = {
 };
 
 // --- theme ---------------------------------------------------------
-// Follows the system until the user cycles the toggle; the choice
-// persists when the webview allows storage.
-const THEME_KEY = 'mfr.theme';
+// Cycles system → light → dark. The choice persists through the
+// bridge into config.json: the webview serves the page from an
+// opaque origin where localStorage throws, so storage-based
+// persistence silently never worked.
 const THEMES = ['system', 'light', 'dark'];
-
-function storedTheme() {
-  try {
-    return localStorage.getItem(THEME_KEY) || 'system';
-  } catch (err) {
-    return 'system';
-  }
-}
+let currentTheme = 'system';
+let themePicked = false; // a click beats a still-in-flight load
 
 function applyTheme(theme) {
+  currentTheme = theme;
   const root = document.documentElement;
   if (theme === 'system') root.removeAttribute('data-theme');
   else root.setAttribute('data-theme', theme);
   const btn = document.getElementById('theme-btn');
   btn.textContent = theme === 'light' ? '\u2600' : theme === 'dark' ? '\u263E' : '\u25D0';
   btn.title = t('theme.' + theme);
+}
+
+async function cycleTheme() {
+  const next = THEMES[(THEMES.indexOf(currentTheme) + 1) % THEMES.length];
+  themePicked = true;
+  applyTheme(next);
+  try {
+    await window.mfr.setTheme(next);
+  } catch (err) {
+    toast('toast.themeFailed'); // the mode still applies this session
+  }
+}
+
+// loadTheme applies the saved theme once the settings are in. It is
+// cosmetic: a failure leaves the system theme in effect.
+async function loadTheme() {
+  try {
+    const res = await window.mfr.settingsGet();
+    if (!themePicked && res.theme) applyTheme(res.theme);
+  } catch (err) {
+    // stays on the system theme
+  }
 }
 
 // --- toast ---------------------------------------------------------
@@ -406,17 +425,9 @@ window.__mfr_emit = (event, data) => {
 
 function init() {
   applyTranslations();
-  applyTheme(storedTheme());
+  applyTheme(currentTheme); // glyph and title until settings load
 
-  document.getElementById('theme-btn').addEventListener('click', () => {
-    const next = THEMES[(THEMES.indexOf(storedTheme()) + 1) % THEMES.length];
-    try {
-      localStorage.setItem(THEME_KEY, next);
-    } catch (err) {
-      // storage unavailable: the mode still applies for this session
-    }
-    applyTheme(next);
-  });
+  document.getElementById('theme-btn').addEventListener('click', cycleTheme);
 
   document.getElementById('sync-btn').addEventListener('click', syncNow);
 
@@ -502,6 +513,7 @@ function init() {
   refreshFeeds()
     .then(refreshEntries)
     .then(refreshSyncStatus)
+    .then(loadTheme)
     .catch(() => toast('toast.loadFailed'));
 }
 

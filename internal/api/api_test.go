@@ -435,12 +435,12 @@ func (f *fakeSettings) Save(cfg config.Config) error {
 func (f *fakeSettings) Wake() <-chan struct{} { return f.wake }
 
 func TestSettingsGet_ReturnsEffectiveValues(t *testing.T) {
-	st := &fakeSettings{cfg: config.Config{SyncIntervalMinutes: 5, RetentionDays: 60}}
+	st := &fakeSettings{cfg: config.Config{SyncIntervalMinutes: 5, RetentionDays: 60, Theme: "dark"}}
 	a := api.New(context.Background(), &fakeRepo{}, nil, st, nil)
 
 	res, err := dispatch(t, a, "settingsGet")
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"syncIntervalMinutes":5,"retentionDays":60}`, mustJSON(t, res))
+	assert.JSONEq(t, `{"syncIntervalMinutes":5,"retentionDays":60,"theme":"dark"}`, mustJSON(t, res))
 }
 
 func TestSettingsGet_NoStore_Errors(t *testing.T) {
@@ -451,7 +451,7 @@ func TestSettingsGet_NoStore_Errors(t *testing.T) {
 }
 
 func TestSettingsSave_PersistsAndReturnsCurrentSettings(t *testing.T) {
-	st := &fakeSettings{}
+	st := &fakeSettings{cfg: config.Config{SyncIntervalMinutes: 15, RetentionDays: 30, Theme: "dark"}}
 	a := api.New(context.Background(), &fakeRepo{}, nil, st, nil)
 
 	res, err := dispatch(t, a, "settingsSave", map[string]any{
@@ -459,9 +459,10 @@ func TestSettingsSave_PersistsAndReturnsCurrentSettings(t *testing.T) {
 		"retentionDays":       60,
 	})
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"syncIntervalMinutes":5,"retentionDays":60}`, mustJSON(t, res))
+	assert.JSONEq(t, `{"syncIntervalMinutes":5,"retentionDays":60,"theme":"dark"}`, mustJSON(t, res))
 	require.NotNil(t, st.saved)
 	assert.Equal(t, 5, st.saved.SyncIntervalMinutes)
+	assert.Equal(t, "dark", st.saved.Theme, "a modal save must not reset the theme")
 	assert.Equal(t, 1, st.wakes, "saving must wake the scheduler")
 }
 
@@ -483,6 +484,48 @@ func TestSettingsSave_MalformedArguments_Error(t *testing.T) {
 	a := api.New(context.Background(), &fakeRepo{}, nil, st, nil)
 
 	_, err := dispatch(t, a, "settingsSave", `"not an object"`)
+	require.Error(t, err)
+	assert.Nil(t, st.saved)
+}
+
+func TestSetTheme_PersistsThemeAndKeepsOtherSettings(t *testing.T) {
+	st := &fakeSettings{cfg: config.Config{SyncIntervalMinutes: 5, RetentionDays: 60, Theme: "system"}}
+	a := api.New(context.Background(), &fakeRepo{}, nil, st, nil)
+
+	res, err := dispatch(t, a, "setTheme", "dark")
+	require.NoError(t, err)
+	require.NotNil(t, st.saved)
+	assert.Equal(t, "dark", st.saved.Theme)
+	assert.Equal(t, 5, st.saved.SyncIntervalMinutes, "setTheme must not touch the other settings")
+	assert.Equal(t, 60, st.saved.RetentionDays)
+	assert.JSONEq(t, `{"syncIntervalMinutes":5,"retentionDays":60,"theme":"dark"}`, mustJSON(t, res))
+}
+
+func TestSetTheme_SaveError_Propagates(t *testing.T) {
+	want := errors.New(`config: theme must be "system", "light" or "dark", got "neon"`)
+	st := &fakeSettings{saveErr: want}
+	a := api.New(context.Background(), &fakeRepo{}, nil, st, nil)
+
+	_, err := dispatch(t, a, "setTheme", "neon")
+
+	require.ErrorIs(t, err, want)
+	assert.Equal(t, 0, st.wakes, "a rejected theme must not wake the scheduler")
+}
+
+func TestSetTheme_NoStore_Errors(t *testing.T) {
+	a := api.New(context.Background(), &fakeRepo{}, nil, nil, nil)
+
+	_, err := dispatch(t, a, "setTheme", "dark")
+
+	require.Error(t, err)
+}
+
+func TestSetTheme_MalformedArgument_Error(t *testing.T) {
+	st := &fakeSettings{}
+	a := api.New(context.Background(), &fakeRepo{}, nil, st, nil)
+
+	_, err := dispatch(t, a, "setTheme", 42)
+
 	require.Error(t, err)
 	assert.Nil(t, st.saved)
 }
