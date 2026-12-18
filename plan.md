@@ -84,11 +84,14 @@ never blocks on network I/O.
 
 ## UI (single page, three panes)
 
-- **Sidebar**: feeds with unread counts, add-feed input, OPML import/export,
-  per-feed error indicator
+- **Sidebar**: feeds with unread counts, add-feed input, per-feed error
+  indicator; a pencil opens the feed modal (custom name, content filter)
 - **List pane**: entries (title · feed · date), unread marked with a
   dot and bold text, read entries dimmed
 - **Reader**: sanitized article HTML, auto-mark-read on open
+- **Settings**: gear in the header opens a modal with the sync interval,
+  the retention window, and OPML import/export
+- **Header**: last-synced indicator, theme toggle, manual sync
 - **Keyboard**: `j/k` navigate, `m` toggle read, `r` refresh
 
 All feed-provided HTML is sanitized in Go with bluemonday before it reaches
@@ -121,6 +124,8 @@ the DOM.
 - Background ticker (default 15 min, tunable via `syncIntervalMinutes`
   in `~/.config/mfr/config.json`)
 - Manual refresh button / `r`
+- Every sync — startup, ticker, or manual — notifies the UI: refresh
+  the lists, show the toast, update the last-synced indicator
 - Failures recorded in `feeds.last_error`, shown in the sidebar
 
 ## Build / platform notes
@@ -141,6 +146,15 @@ the DOM.
 5. **OPML** — import/export, unread counts, error display ✅
 6. **Polish** — keyboard shortcuts, scheduling config; make read vs
    unread entries clearly distinguishable; theme contrast tweaks ✅
+7. **Sync visibility** — last-synced indicator; startup and ticker
+   syncs notify the UI like manual syncs
+8. **Settings menu** — sync interval + retention window + OPML
+   import/export in a modal; changes apply without restart
+9. **Feed editing** — custom feed names that survive sync, per-feed
+   content filter
+10. **Retention & filtering** — drop entries older than N days
+    (default 30, max 90, configurable), store only entries matching
+    a feed's filter; unfiltered feeds keep everything in the window
 
 ## Quality gates (from AGENTS.md)
 
@@ -155,4 +169,4 @@ the DOM.
 ## Deferred (post-v1)
 
 JSON Feed support, full-text search, full-text fetch (readability-style),
-stars/folders/filters.
+stars/folders.
