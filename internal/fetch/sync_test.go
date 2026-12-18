@@ -134,7 +134,7 @@ func TestRun_SyncsInitiallyAndStopsOnCancel(t *testing.T) {
 	defer cancel()
 	done := make(chan struct{})
 	go func() {
-		syncer.Run(ctx, time.Hour) // long interval: only the initial sync runs
+		syncer.Run(ctx, time.Hour, nil) // long interval: only the initial sync runs
 		close(done)
 	}()
 
@@ -142,6 +142,37 @@ func TestRun_SyncsInitiallyAndStopsOnCancel(t *testing.T) {
 	case <-st.listed:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Run did not perform the initial sync")
+	}
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not stop after cancel")
+	}
+}
+
+func TestRun_ReportsEverySyncToObserver(t *testing.T) {
+	st := &signalingStore{listed: make(chan struct{}, 1)}
+	syncer := fetch.NewSyncer(st, fetch.NewClient())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	reported := make(chan error, 4)
+	go func() {
+		syncer.Run(ctx, time.Millisecond, func(err error) { reported <- err })
+		close(done)
+	}()
+
+	// The initial sync and at least one ticker-driven sync are reported.
+	for i := 0; i < 2; i++ {
+		select {
+		case err := <-reported:
+			require.NoError(t, err)
+		case <-time.After(5 * time.Second):
+			t.Fatalf("sync %d was not reported to the observer", i+1)
+		}
 	}
 
 	cancel()

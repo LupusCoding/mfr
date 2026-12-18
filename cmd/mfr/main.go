@@ -59,7 +59,7 @@ func main() {
 	}
 	w.SetHtml(page)
 
-	go syncer.Run(ctx, cfg.SyncInterval())
+	go syncer.Run(ctx, cfg.SyncInterval(), bridge.NotifySyncDone)
 
 	w.Run()
 }

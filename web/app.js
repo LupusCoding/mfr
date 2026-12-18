@@ -12,6 +12,7 @@ window.mfr = {
   removeFeed: (id) => rpc('removeFeed', id),
   markRead: (ids, read) => rpc('markRead', ids, read),
   syncNow: () => rpc('syncNow'),
+  syncStatus: () => rpc('syncStatus'),
   importOPML: (text) => rpc('importOPML', text),
   exportOPML: () => rpc('exportOPML'),
 };
@@ -21,6 +22,7 @@ const state = {
   entries: [],
   feedId: 0, // 0 = all feeds
   entryId: 0, // currently open entry
+  lastSyncAt: 0, // epoch ms of the last reported sync
 };
 
 // --- theme ---------------------------------------------------------
@@ -308,10 +310,45 @@ async function exportOPML() {
   }
 }
 
+// --- last synced ---------------------------------------------------
+
+function renderLastSynced() {
+  const el = document.getElementById('last-synced');
+  if (!state.lastSyncAt) {
+    el.hidden = true;
+    return;
+  }
+  const mins = Math.floor((Date.now() - state.lastSyncAt) / 60000);
+  let when;
+  if (mins < 1) when = t('time.justNow');
+  else if (mins < 60) when = t('time.minutesAgo', { n: mins });
+  else if (mins < 60 * 24) when = t('time.hoursAgo', { n: Math.floor(mins / 60) });
+  else when = t('time.daysAgo', { n: Math.floor(mins / (60 * 24)) });
+  el.textContent = t('sync.lastSynced', { when });
+  el.hidden = false;
+}
+
+// refreshSyncStatus shows the last sync time on startup, before any
+// sync-done event has fired. It is cosmetic: failures leave the
+// indicator hidden instead of interrupting the app.
+async function refreshSyncStatus() {
+  try {
+    const res = await window.mfr.syncStatus();
+    if (res.lastSyncedAt) {
+      state.lastSyncAt = Date.parse(res.lastSyncedAt);
+      renderLastSynced();
+    }
+  } catch (err) {
+    // cosmetic only
+  }
+}
+
 // --- events from Go ------------------------------------------------
 
 window.__mfr_emit = (event, data) => {
   if (event !== 'sync-done') return;
+  state.lastSyncAt = Date.now();
+  renderLastSynced();
   if (data && data.error) toast('sync.failed');
   else toast('sync.done');
   refreshFeeds()
@@ -406,8 +443,11 @@ function init() {
     }
   });
 
+  setInterval(renderLastSynced, 30000); // keep "x min ago" fresh
+
   refreshFeeds()
     .then(refreshEntries)
+    .then(refreshSyncStatus)
     .catch(() => toast('toast.loadFailed'));
 }
 

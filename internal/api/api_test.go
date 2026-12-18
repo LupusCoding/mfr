@@ -159,6 +159,30 @@ func TestDispatch_ListEntries_PassesFilterAndShapesJSON(t *testing.T) {
 	}]}`, mustJSON(t, res))
 }
 
+func TestSyncStatus_ReflectsLastReportedSync(t *testing.T) {
+	notified := make(chan string, 1)
+	a := api.New(context.Background(), &fakeRepo{}, &stubSyncer{}, func(event, _ string) {
+		notified <- event
+	})
+
+	// Never synced: no timestamp yet.
+	res, err := dispatch(t, a, "syncStatus")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{}`, mustJSON(t, res))
+
+	// A reported sync fills it in (and still notifies the UI).
+	a.NotifySyncDone(nil)
+	assert.Equal(t, "sync-done", <-notified)
+
+	res, err = dispatch(t, a, "syncStatus")
+	require.NoError(t, err)
+	var out struct {
+		LastSyncedAt string `json:"lastSyncedAt"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(mustJSON(t, res)), &out))
+	assert.NotEmpty(t, out.LastSyncedAt)
+}
+
 func TestDispatch_UnknownMethod_Errors(t *testing.T) {
 	a := api.New(context.Background(), &fakeRepo{}, nil, nil)
 

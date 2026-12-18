@@ -72,6 +72,14 @@ body {
   letter-spacing: 0.04em;
 }
 
+.last-synced {
+  align-self: center;
+  margin-right: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
 .topbar-actions {
   display: flex;
   gap: 6px;

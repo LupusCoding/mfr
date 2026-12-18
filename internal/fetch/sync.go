@@ -71,11 +71,21 @@ func (s *Syncer) syncFeed(ctx context.Context, f store.Feed) error {
 }
 
 // Run performs an initial sync and then repeats it every interval,
-// logging failures, until ctx is canceled.
-func (s *Syncer) Run(ctx context.Context, interval time.Duration) {
-	if err := s.Sync(ctx); err != nil {
-		log.Printf("fetch: sync: %v", err)
+// logging failures, until ctx is canceled. onSync, if non-nil, is
+// called after every sync with its result: the scheduler runs outside
+// the bridge, so this is how the UI learns about startup and
+// background syncs.
+func (s *Syncer) Run(ctx context.Context, interval time.Duration, onSync func(error)) {
+	report := func() {
+		err := s.Sync(ctx)
+		if err != nil {
+			log.Printf("fetch: sync: %v", err)
+		}
+		if onSync != nil {
+			onSync(err)
+		}
 	}
+	report()
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -83,9 +93,7 @@ func (s *Syncer) Run(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := s.Sync(ctx); err != nil {
-				log.Printf("fetch: sync: %v", err)
-			}
+			report()
 		}
 	}
 }

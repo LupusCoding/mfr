@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync"
+	"time"
 
 	"github.com/microcosm-cc/bluemonday"
 
@@ -39,6 +41,11 @@ type API struct {
 	syncer   syncer
 	notify   func(event, data string)
 	sanitize *bluemonday.Policy
+
+	// mu guards lastSynced, which sync notifications write from any
+	// goroutine and syncStatus reads.
+	mu         sync.Mutex
+	lastSynced time.Time
 }
 
 // New creates the bridge. notify pushes an event with a JSON payload
@@ -96,6 +103,8 @@ func (a *API) Dispatch(method string, args ...json.RawMessage) (any, error) {
 		return a.markRead(ids, read)
 	case "syncNow":
 		return a.syncNow()
+	case "syncStatus":
+		return a.syncStatus()
 	case "importOPML":
 		var text string
 		if err := decodeArg(args, 0, &text); err != nil {
