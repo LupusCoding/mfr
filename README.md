@@ -15,3 +15,14 @@ via pkg-config — use the bundled compatibility shim:
     PKG_CONFIG_PATH=$PWD/build/pkgconfig go build -o build/$(go env GOOS)/mfr ./cmd/mfr
 
 Binaries are written to `build/{os}/{binary}` — e.g. `build/linux/mfr`.
+
+## Configuration
+
+Background sync runs every 15 minutes by default. To change the
+interval, create `~/.config/mfr/config.json` (or
+`$XDG_CONFIG_HOME/mfr/config.json`):
+
+    {"syncIntervalMinutes": 30}
+
+Omitted or non-positive values fall back to the default. Unknown keys
+are reported on startup instead of being silently ignored.

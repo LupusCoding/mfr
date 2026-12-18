@@ -45,6 +45,7 @@ mfr/
 │   ├── store/               # SQLite schema + queries (feeds, entries, read state)
 │   ├── fetch/               # fetch + parse feeds, periodic scheduler
 │   ├── api/                 # JS↔Go bridge (methods bound into the webview)
+│   ├── config/              # optional JSON config (sync interval)
 │   └── opml/                # import/export
 ├── web/                     # index.html, app.js, style.css (embedded)
 ├── AGENTS.md                # architecture, coding & testing guidelines
@@ -66,7 +67,8 @@ entries (id, feed_id, guid, title, link, author, published_at,
 
 ## JS↔Go bridge
 
-Bound object `window.mfr`, methods return JSON strings (synchronous):
+Bound object `window.mfr`, an async dispatcher: methods take a method
+name plus arguments and return Promises resolving to JSON:
 
 - `listFeeds()` — feeds + unread counts
 - `listEntries(filter)` — filter: feedID, unreadOnly, limit, offset
@@ -84,7 +86,8 @@ never blocks on network I/O.
 
 - **Sidebar**: feeds with unread counts, add-feed input, OPML import/export,
   per-feed error indicator
-- **List pane**: entries (title · feed · date), unread highlighted
+- **List pane**: entries (title · feed · date), unread marked with a
+  dot and bold text, read entries dimmed
 - **Reader**: sanitized article HTML, auto-mark-read on open
 - **Keyboard**: `j/k` navigate, `m` toggle read, `r` refresh
 
@@ -115,7 +118,8 @@ the DOM.
 ## Sync strategy
 
 - Fetch on startup
-- Background ticker (default 15 min)
+- Background ticker (default 15 min, tunable via `syncIntervalMinutes`
+  in `~/.config/mfr/config.json`)
 - Manual refresh button / `r`
 - Failures recorded in `feeds.last_error`, shown in the sidebar
 
@@ -136,7 +140,7 @@ the DOM.
    all strings via `t()` from day one ✅
 5. **OPML** — import/export, unread counts, error display ✅
 6. **Polish** — keyboard shortcuts, scheduling config; make read vs
-   unread entries clearly distinguishable; theme contrast tweaks
+   unread entries clearly distinguishable; theme contrast tweaks ✅
 
 ## Quality gates (from AGENTS.md)
 
