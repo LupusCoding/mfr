@@ -196,10 +196,16 @@ async function openEntry(id) {
     const entry = res.entry;
     state.entryId = id;
     showReader(entry);
-    renderEntries();
+    renderEntries(); // show the selection right away
     if (!entry.isRead) {
       await window.mfr.markRead([id], true);
-      await refreshFeeds(); // read state and badges come from the store
+      // Reflect the read state in the local list state: it is what
+      // renderEntries reads, and the next server refresh may be
+      // minutes away (the background sync).
+      entry.isRead = true;
+      const listed = state.entries.find((e) => e.id === id);
+      if (listed) listed.isRead = true;
+      await refreshFeeds(); // badges come from the store
       renderEntries();
     }
   } catch (err) {
