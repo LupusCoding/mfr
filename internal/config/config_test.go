@@ -37,6 +37,17 @@ func TestLoad_ReadsConfiguredValues(t *testing.T) {
 	assert.Equal(t, 42*time.Minute, cfg.SyncInterval())
 }
 
+func TestLoad_ReadsLoadOldEntries(t *testing.T) {
+	// The backfill flag is a known field: if it went missing from
+	// Config, Load would reject it as unknown.
+	path := writeConfig(t, `{"loadOldEntries": true}`)
+
+	cfg, err := config.Load(path)
+
+	require.NoError(t, err)
+	assert.True(t, cfg.LoadOldEntries)
+}
+
 func TestLoad_MalformedFile_ReturnsErrorAndDefault(t *testing.T) {
 	path := writeConfig(t, `{"syncIntervalMinutes":`)
 

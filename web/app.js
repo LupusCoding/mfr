@@ -348,6 +348,7 @@ async function openSettings() {
     const res = await window.mfr.settingsGet();
     document.getElementById('setting-interval').value = res.syncIntervalMinutes;
     document.getElementById('setting-retention').value = res.retentionDays;
+    document.getElementById('setting-loadold').checked = !!res.loadOldEntries;
   } catch (err) {
     toast('toast.loadFailed');
     return;
@@ -365,6 +366,7 @@ async function saveSettings(event) {
   const req = {
     syncIntervalMinutes: Number(document.getElementById('setting-interval').value),
     retentionDays: Number(document.getElementById('setting-retention').value),
+    loadOldEntries: document.getElementById('setting-loadold').checked,
   };
   try {
     await window.mfr.settingsSave(req);

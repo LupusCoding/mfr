@@ -18,6 +18,7 @@ type storeAPI interface {
 	UpsertEntries(ctx context.Context, feedID int64, entries []store.Entry) error
 	SetFeedResult(ctx context.Context, id int64, fetchedAt time.Time, fetchErr string) error
 	UpdateFeedMeta(ctx context.Context, id int64, title, siteURL string) error
+	SetFeedWatermark(ctx context.Context, id int64, at time.Time) error
 	PruneEntries(ctx context.Context, publishedBefore time.Time) (int64, error)
 }
 
@@ -28,6 +29,9 @@ type Syncer struct {
 	// retention, if set, returns how long entries are kept; it is
 	// called on every sync so a settings change applies immediately.
 	retention func() time.Duration
+	// backfill, if set, reports whether syncs may store entries
+	// older than the feed's watermark (as read). Evaluated per sync.
+	backfill func() bool
 }
 
 // Option configures a Syncer.
@@ -39,6 +43,18 @@ type Option func(*Syncer)
 // A non-positive duration disables pruning.
 func WithRetention(age func() time.Duration) Option {
 	return func(s *Syncer) { s.retention = age }
+}
+
+// WithBackfill enables loading entries older than a feed's watermark
+// (marked as read) instead of only newer ones — the "load old
+// entries" setting. The function is evaluated per sync so the
+// setting applies without a restart.
+func WithBackfill(enabled func() bool) Option {
+	return func(s *Syncer) { s.backfill = enabled }
+}
+
+func (s *Syncer) loadOld() bool {
+	return s.backfill != nil && s.backfill()
 }
 
 // NewSyncer returns a syncer that reads and writes st via client.
@@ -93,8 +109,10 @@ func (s *Syncer) Sync(ctx context.Context) error {
 
 // syncFeed refreshes one feed: remote content wins for metadata and
 // entries, while read state stays untouched (store's job). Entries
-// older than the cutoff are not stored in the first place, and
-// undated ones are stamped with the pull time so they age out too.
+// older than the cutoff are not stored in the first place, undated
+// ones are stamped with the pull time so they age out too, and
+// without backfill only entries newer than the feed's watermark are
+// stored — what the cache already has is never re-fetched as unread.
 func (s *Syncer) syncFeed(ctx context.Context, f store.Feed, cutoff time.Time) error {
 	at := time.Now()
 	parsed, err := s.client.Fetch(ctx, f.URL)
@@ -106,11 +124,67 @@ func (s *Syncer) syncFeed(ctx context.Context, f store.Feed, cutoff time.Time) e
 	if err := s.store.UpdateFeedMeta(ctx, f.ID, parsed.Title, parsed.SiteURL); err != nil {
 		return fmt.Errorf("fetch: update feed %d: %w", f.ID, err)
 	}
-	entries := dateUndated(withinRetention(parsed.Entries, cutoff), at)
+	// The newest real date decides both what counts as new and where
+	// the watermark moves. Read it before undated entries get their
+	// pull-time stamp, which must never advance the watermark: "now"
+	// would hide genuine articles published earlier today.
+	newest := newestPublished(parsed.Entries)
+	entries := parsed.Entries
+	if !s.loadOld() && !f.Watermark.IsZero() {
+		entries = newerThanWatermark(entries, f.Watermark)
+	}
+	entries = dateUndated(withinRetention(entries, cutoff), at)
+	if s.loadOld() && !f.Watermark.IsZero() {
+		markBackfill(entries, f.Watermark)
+	}
 	if err := s.store.UpsertEntries(ctx, f.ID, entries); err != nil {
 		return fmt.Errorf("fetch: upsert entries of feed %d: %w", f.ID, err)
 	}
-	return s.store.SetFeedResult(ctx, f.ID, at, "")
+	if err := s.store.SetFeedResult(ctx, f.ID, at, ""); err != nil {
+		return err
+	}
+	if newest.After(f.Watermark) {
+		return s.store.SetFeedWatermark(ctx, f.ID, newest)
+	}
+	return nil
+}
+
+// newerThanWatermark keeps entries published after the watermark and
+// every undated entry: their age cannot be compared, and the store
+// dedupes re-seen ones by guid. This is what stops a widened
+// retention window from flooding the list with old unread entries.
+func newerThanWatermark(entries []store.Entry, watermark time.Time) []store.Entry {
+	kept := make([]store.Entry, 0, len(entries))
+	for _, e := range entries {
+		if e.PublishedAt.IsZero() || e.PublishedAt.After(watermark) {
+			kept = append(kept, e)
+		}
+	}
+	return kept
+}
+
+// markBackfill flags entries at or before the watermark as read:
+// with backfill enabled they are history the reader has most likely
+// seen, not new articles. Only applied to fresh inserts — the store
+// never touches is_read on an existing row.
+func markBackfill(entries []store.Entry, watermark time.Time) {
+	for i := range entries {
+		if !entries[i].PublishedAt.After(watermark) {
+			entries[i].IsRead = true
+		}
+	}
+}
+
+// newestPublished returns the newest publication date in the batch.
+// Undated entries do not count.
+func newestPublished(entries []store.Entry) time.Time {
+	var newest time.Time
+	for _, e := range entries {
+		if e.PublishedAt.After(newest) {
+			newest = e.PublishedAt
+		}
+	}
+	return newest
 }
 
 // withinRetention drops entries published before the cutoff. A zero

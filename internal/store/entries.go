@@ -19,7 +19,9 @@ type EntryFilter struct {
 
 // UpsertEntries inserts new entries and refreshes existing ones of the
 // feed (matched by guid). The read state of existing entries is never
-// reset by a re-sync. Fails if feedID does not exist.
+// reset by a re-sync; new rows take theirs from the entry, which is
+// how backfilled history lands as read. Fails if feedID does not
+// exist.
 func (s *Store) UpsertEntries(ctx context.Context, feedID int64, entries []Entry) error {
 	if len(entries) == 0 {
 		return nil
@@ -42,7 +44,11 @@ func (s *Store) UpsertEntries(ctx context.Context, feedID int64, entries []Entry
 		if e.GUID == "" {
 			return fmt.Errorf("%w (feed %d)", ErrEmptyGUID, feedID)
 		}
-		args := []any{feedID, e.GUID, e.Title, e.Link, e.Author, toUnix(e.PublishedAt), e.ContentHTML}
+		var read int
+		if e.IsRead {
+			read = 1
+		}
+		args := []any{feedID, e.GUID, e.Title, e.Link, e.Author, toUnix(e.PublishedAt), e.ContentHTML, read}
 		if _, err := stmt.ExecContext(ctx, args...); err != nil {
 			return fmt.Errorf("store: upsert entry %q: %w", e.GUID, err)
 		}
@@ -54,15 +60,16 @@ func (s *Store) UpsertEntries(ctx context.Context, feedID int64, entries []Entry
 }
 
 // upsertEntrySQL deliberately omits is_read from the update set so a
-// re-sync never resets the reader's read state. published_at is
-// first-write-wins: the date is stamped once (undated entries get the
-// pull time, so retention can age them out) and later syncs never
-// move it — otherwise a pull-dated entry would be refreshed to "now"
-// on every sync and never leave the top of the list. A feed
-// correcting a date it already published is ignored.
+// re-sync never resets the reader's read state; on insert it is
+// taken from the entry, which is how backfilled history lands as
+// read. published_at is first-write-wins: the date is stamped once
+// (undated entries get the pull time, so retention can age them out)
+// and later syncs never move it — otherwise a pull-dated entry would
+// be refreshed to "now" on every sync and never leave the top of the
+// list. A feed correcting a date it already published is ignored.
 const upsertEntrySQL = `INSERT INTO entries
-	(feed_id, guid, title, link, author, published_at, content_html)
-	VALUES (?, ?, ?, ?, ?, ?, ?)
+	(feed_id, guid, title, link, author, published_at, content_html, is_read)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(feed_id, guid) DO UPDATE SET
 		title = excluded.title,
 		link = excluded.link,

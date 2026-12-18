@@ -30,7 +30,7 @@ func (s *Store) AddFeed(ctx context.Context, url, title, siteURL string) (*Feed,
 // GetFeed returns the feed with the given ID, or ErrNotFound.
 func (s *Store) GetFeed(ctx context.Context, id int64) (*Feed, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, url, title, site_url, last_fetched_at, last_error
+		`SELECT id, url, title, site_url, last_fetched_at, last_error, watermark
 		 FROM feeds WHERE id = ?`, id)
 	f, err := scanFeed(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -45,7 +45,7 @@ func (s *Store) GetFeed(ctx context.Context, id int64) (*Feed, error) {
 // ListFeeds returns all feeds in subscription order.
 func (s *Store) ListFeeds(ctx context.Context) ([]Feed, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, url, title, site_url, last_fetched_at, last_error
+		`SELECT id, url, title, site_url, last_fetched_at, last_error, watermark
 		 FROM feeds ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("store: list feeds: %w", err)
@@ -100,17 +100,32 @@ func (s *Store) UpdateFeedMeta(ctx context.Context, id int64, title, siteURL str
 	return affectedOne(res, fmt.Errorf("%w: feed %d", ErrNotFound, id))
 }
 
+// SetFeedWatermark records the newest entry date ever seen from the
+// feed. Syncs compare fetched entries against it to store only what
+// the cache does not have yet. It fails with ErrNotFound for an
+// unknown feed.
+func (s *Store) SetFeedWatermark(ctx context.Context, id int64, at time.Time) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE feeds SET watermark = ? WHERE id = ?`, toUnix(at), id)
+	if err != nil {
+		return fmt.Errorf("store: set feed watermark: %w", err)
+	}
+	return affectedOne(res, fmt.Errorf("%w: feed %d", ErrNotFound, id))
+}
+
 func scanFeed(row interface{ Scan(...any) error }) (*Feed, error) {
 	var (
 		f         Feed
 		fetchedAt sql.NullInt64
+		watermark int64
 	)
-	if err := row.Scan(&f.ID, &f.URL, &f.Title, &f.SiteURL, &fetchedAt, &f.LastError); err != nil {
+	if err := row.Scan(&f.ID, &f.URL, &f.Title, &f.SiteURL, &fetchedAt, &f.LastError, &watermark); err != nil {
 		return nil, err
 	}
 	if fetchedAt.Valid {
 		f.LastFetchedAt = fromUnix(fetchedAt.Int64)
 	}
+	f.Watermark = fromUnix(watermark)
 	return &f, nil
 }
 

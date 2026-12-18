@@ -33,6 +33,10 @@ type Config struct {
 	SyncIntervalMinutes int    `json:"syncIntervalMinutes"`
 	RetentionDays       int    `json:"retentionDays"`
 	Theme               string `json:"theme"`
+	// LoadOldEntries makes syncs fetch entries older than the
+	// newest cached one per feed (marked as read) instead of only
+	// newer ones. Off by default: incremental syncs stay the norm.
+	LoadOldEntries bool `json:"loadOldEntries"`
 }
 
 // Load reads the JSON configuration at path. A missing file is not an

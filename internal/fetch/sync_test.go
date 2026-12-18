@@ -3,6 +3,7 @@ package fetch_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -164,6 +165,122 @@ func TestSync_RetentionDisabled_StoresOldEntries(t *testing.T) {
 	assert.Len(t, entries, 3)
 }
 
+// The watermark keeps syncs incremental: once a feed's newest entry
+// is known, later syncs store only what is newer. This is what stops
+// a widened retention window from flooding the list with old unread
+// entries (the undated fixture entry is always kept — its age
+// cannot be compared, and the store dedupes it by guid).
+func TestSync_Watermark_SkipsEntriesAlreadySeen(t *testing.T) {
+	ctx := context.Background()
+	srv := serveFile(t, "rss.xml")
+	s := newTestStore(t)
+	feed, err := s.AddFeed(ctx, srv.URL, "", "")
+	require.NoError(t, err)
+	// The cache already holds the newest entry the feed offers.
+	seen := time.Date(2024, 4, 2, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, s.SetFeedWatermark(ctx, feed.ID, seen))
+
+	require.NoError(t, fetch.NewSyncer(s, fetch.NewClient()).Sync(ctx))
+
+	entries, err := s.ListEntries(ctx, store.EntryFilter{FeedID: feed.ID})
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "dated entries at or below the watermark are not re-stored")
+	assert.Equal(t, "Third article", entries[0].Title)
+
+	got, err := s.GetFeed(ctx, feed.ID)
+	require.NoError(t, err)
+	assert.True(t, got.Watermark.Equal(seen), "nothing newer seen: watermark stays")
+}
+
+// A feed's watermark moves forward to the newest entry ever seen, so
+// the next sync starts from there; a new feed (no watermark) still
+// loads its full history.
+func TestSync_Watermark_AdvancesToNewestSeenEntry(t *testing.T) {
+	ctx := context.Background()
+	srv := serveFile(t, "rss.xml")
+	s := newTestStore(t)
+	feed, err := s.AddFeed(ctx, srv.URL, "", "")
+	require.NoError(t, err)
+	// Only the first entry has been seen so far.
+	require.NoError(t, s.SetFeedWatermark(ctx, feed.ID,
+		time.Date(2024, 4, 1, 10, 0, 0, 0, time.UTC)))
+
+	require.NoError(t, fetch.NewSyncer(s, fetch.NewClient()).Sync(ctx))
+
+	entries, err := s.ListEntries(ctx, store.EntryFilter{FeedID: feed.ID})
+	require.NoError(t, err)
+	titles := map[string]bool{}
+	for _, e := range entries {
+		titles[e.Title] = true
+	}
+	assert.True(t, titles["Second article"], "entry newer than the watermark is stored")
+	assert.True(t, titles["Third article"], "undated entry is stored")
+	assert.False(t, titles["First article"], "entry at the watermark is not re-stored")
+
+	got, err := s.GetFeed(ctx, feed.ID)
+	require.NoError(t, err)
+	want := time.Date(2024, 4, 2, 10, 0, 0, 0, time.UTC)
+	assert.True(t, got.Watermark.Equal(want), "watermark moved to the newest entry seen")
+}
+
+// With backfill on, entries older than the watermark come back too —
+// but marked as read: they are history, not new articles.
+func TestSync_Backfill_LoadsOlderEntriesAsRead(t *testing.T) {
+	ctx := context.Background()
+	srv := serveFile(t, "rss.xml")
+	s := newTestStore(t)
+	feed, err := s.AddFeed(ctx, srv.URL, "", "")
+	require.NoError(t, err)
+	require.NoError(t, s.SetFeedWatermark(ctx, feed.ID,
+		time.Date(2024, 4, 2, 10, 0, 0, 0, time.UTC)))
+
+	syncer := fetch.NewSyncer(s, fetch.NewClient(),
+		fetch.WithBackfill(func() bool { return true }))
+	require.NoError(t, syncer.Sync(ctx))
+
+	entries, err := s.ListEntries(ctx, store.EntryFilter{FeedID: feed.ID})
+	require.NoError(t, err)
+	require.Len(t, entries, 3, "backfill stores the whole window")
+	byTitle := map[string]store.Entry{}
+	for _, e := range entries {
+		byTitle[e.Title] = e
+	}
+	assert.True(t, byTitle["First article"].IsRead, "older entry backfilled as read")
+	assert.True(t, byTitle["Second article"].IsRead, "entry at the watermark backfilled as read")
+	assert.False(t, byTitle["Third article"].IsRead,
+		"undated entry is new content and stays unread")
+}
+
+// The pull-time stamp of an undated entry must never advance the
+// watermark: "now" would hide genuine articles published earlier
+// today. A feed of only undated entries therefore keeps a zero
+// watermark and re-syncs (deduped by guid).
+func TestSync_Watermark_IgnoresPullDatedEntries(t *testing.T) {
+	ctx := context.Background()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/rss+xml")
+		fmt.Fprint(w, `<rss version="2.0"><channel>
+			<title>No Dates</title><link>https://nd.example/</link>
+			<item><title>Alpha</title></item>
+			<item><title>Beta</title></item>
+		</channel></rss>`)
+	}))
+	t.Cleanup(srv.Close)
+	s := newTestStore(t)
+	feed, err := s.AddFeed(ctx, srv.URL, "", "")
+	require.NoError(t, err)
+
+	require.NoError(t, fetch.NewSyncer(s, fetch.NewClient()).Sync(ctx))
+
+	got, err := s.GetFeed(ctx, feed.ID)
+	require.NoError(t, err)
+	assert.True(t, got.Watermark.IsZero(), "undated entries must not advance the watermark")
+
+	entries, err := s.ListEntries(ctx, store.EntryFilter{FeedID: feed.ID})
+	require.NoError(t, err)
+	assert.Len(t, entries, 2, "both undated entries are stored")
+}
+
 // failingStore fails ListFeeds; any other call is a test bug.
 type failingStore struct{ err error }
 
@@ -176,6 +293,9 @@ func (f *failingStore) SetFeedResult(context.Context, int64, time.Time, string) 
 }
 func (f *failingStore) UpdateFeedMeta(context.Context, int64, string, string) error {
 	panic("unexpected UpdateFeedMeta")
+}
+func (f *failingStore) SetFeedWatermark(context.Context, int64, time.Time) error {
+	panic("unexpected SetFeedWatermark")
 }
 func (f *failingStore) PruneEntries(context.Context, time.Time) (int64, error) {
 	panic("unexpected PruneEntries")
@@ -207,6 +327,9 @@ func (s *signalingStore) SetFeedResult(context.Context, int64, time.Time, string
 }
 func (s *signalingStore) UpdateFeedMeta(context.Context, int64, string, string) error {
 	panic("unexpected UpdateFeedMeta")
+}
+func (s *signalingStore) SetFeedWatermark(context.Context, int64, time.Time) error {
+	panic("unexpected SetFeedWatermark")
 }
 func (s *signalingStore) PruneEntries(context.Context, time.Time) (int64, error) {
 	panic("unexpected PruneEntries")

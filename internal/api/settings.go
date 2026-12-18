@@ -8,8 +8,9 @@ import (
 // settingsRequest is what the settings modal sends: the raw field
 // values, which the config package validates.
 type settingsRequest struct {
-	SyncIntervalMinutes int `json:"syncIntervalMinutes"`
-	RetentionDays       int `json:"retentionDays"`
+	SyncIntervalMinutes int  `json:"syncIntervalMinutes"`
+	RetentionDays       int  `json:"retentionDays"`
+	LoadOldEntries      bool `json:"loadOldEntries"`
 }
 
 // settingsGet returns the effective settings for the modal and the
@@ -35,6 +36,7 @@ func (a *API) settingsSave(args []json.RawMessage) (any, error) {
 	cfg := a.settings.Get()
 	cfg.SyncIntervalMinutes = req.SyncIntervalMinutes
 	cfg.RetentionDays = req.RetentionDays
+	cfg.LoadOldEntries = req.LoadOldEntries
 	if err := a.settings.Save(cfg); err != nil {
 		return nil, err
 	}

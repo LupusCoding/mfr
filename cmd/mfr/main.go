@@ -40,11 +40,12 @@ func main() {
 	log.Printf("mfr: background sync every %s, entries kept %d days",
 		cfg.SyncInterval(), cfg.RetentionDays)
 
-	syncer := fetch.NewSyncer(st, fetch.NewClient(), fetch.WithRetention(
-		func() time.Duration {
+	syncer := fetch.NewSyncer(st, fetch.NewClient(),
+		fetch.WithRetention(func() time.Duration {
 			return time.Duration(settings.Get().RetentionDays) * 24 * time.Hour
-		},
-	))
+		}),
+		fetch.WithBackfill(func() bool { return settings.Get().LoadOldEntries }),
+	)
 
 	w := webview.New(false)
 	defer w.Destroy()

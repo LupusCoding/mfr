@@ -2,6 +2,8 @@ package store_test
 
 import (
 	"context"
+	"database/sql"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -139,4 +141,87 @@ func TestSetFeedResult_UnknownID_NotFound(t *testing.T) {
 
 	err := s.SetFeedResult(context.Background(), 999, time.Now(), "")
 	require.ErrorIs(t, err, store.ErrNotFound)
+}
+
+func TestSetFeedWatermark_RoundTrip(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	feed := seedFeed(t, s)
+
+	at := time.Date(2024, 5, 9, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, s.SetFeedWatermark(ctx, feed.ID, at))
+
+	got, err := s.GetFeed(ctx, feed.ID)
+	require.NoError(t, err)
+	assert.True(t, got.Watermark.Equal(at))
+
+	feeds, err := s.ListFeeds(ctx)
+	require.NoError(t, err)
+	assert.True(t, feeds[0].Watermark.Equal(at), "ListFeeds must carry the watermark too")
+}
+
+func TestSetFeedWatermark_UnknownID_NotFound(t *testing.T) {
+	err := newTestStore(t).SetFeedWatermark(context.Background(), 999, time.Now())
+	require.ErrorIs(t, err, store.ErrNotFound)
+}
+
+// A database created before the watermark column is upgraded in
+// place, and its watermark starts at the newest cached entry: the
+// first sync after upgrading must not reload the whole feed as
+// unread. Undated rows (published_at 0) do not count.
+func TestOpen_LegacySchema_BackfillsWatermarkFromCache(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	db, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	// The schema as it shipped before the watermark column existed.
+	for _, stmt := range []string{
+		`CREATE TABLE feeds (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			url TEXT NOT NULL UNIQUE,
+			title TEXT NOT NULL DEFAULT '',
+			site_url TEXT NOT NULL DEFAULT '',
+			last_fetched_at INTEGER,
+			last_error TEXT NOT NULL DEFAULT ''
+		)`,
+		`CREATE TABLE entries (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			feed_id INTEGER NOT NULL REFERENCES feeds(id) ON DELETE CASCADE,
+			guid TEXT NOT NULL,
+			title TEXT NOT NULL DEFAULT '',
+			link TEXT NOT NULL DEFAULT '',
+			author TEXT NOT NULL DEFAULT '',
+			published_at INTEGER NOT NULL DEFAULT 0,
+			content_html TEXT NOT NULL DEFAULT '',
+			is_read INTEGER NOT NULL DEFAULT 0,
+			UNIQUE(feed_id, guid)
+		)`,
+	} {
+		_, err := db.Exec(stmt)
+		require.NoError(t, err)
+	}
+	_, err = db.Exec(`INSERT INTO feeds (url) VALUES (?)`, "https://legacy.example/feed")
+	require.NoError(t, err)
+	older := time.Date(2024, 5, 1, 10, 0, 0, 0, time.UTC)
+	newest := time.Date(2024, 5, 9, 10, 0, 0, 0, time.UTC)
+	for _, e := range []struct {
+		guid string
+		at   int64
+	}{
+		{"older", older.Unix()},
+		{"newest", newest.Unix()},
+		{"undated", 0},
+	} {
+		_, err = db.Exec(`INSERT INTO entries (feed_id, guid, published_at) VALUES (1, ?, ?)`, e.guid, e.at)
+		require.NoError(t, err)
+	}
+	require.NoError(t, db.Close())
+
+	s, err := store.Open(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, s.Close()) })
+
+	got, err := s.GetFeed(context.Background(), 1)
+	require.NoError(t, err)
+	assert.True(t, got.Watermark.Equal(newest),
+		"watermark backfilled from the newest cached entry, got %v", got.Watermark)
 }

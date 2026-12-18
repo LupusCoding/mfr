@@ -32,6 +32,9 @@ const MESSAGES = {
     'settings.syncInterval': 'Sync interval (minutes)',
     'settings.retentionDays': 'Keep entries for (days)',
     'settings.retentionNote': 'Entries older than this are deleted on every sync. 1–90 days.',
+    'settings.loadOldEntries': 'Load old entries on sync',
+    'settings.loadOldNote':
+      'Off: syncs only load entries newer than the newest one you already have. On: older entries within the keep window are fetched too and marked as read.',
     'settings.save': 'Save',
     'settings.saved': 'Settings saved',
     'settings.saveFailed': 'Could not save settings',

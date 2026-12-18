@@ -440,7 +440,7 @@ func TestSettingsGet_ReturnsEffectiveValues(t *testing.T) {
 
 	res, err := dispatch(t, a, "settingsGet")
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"syncIntervalMinutes":5,"retentionDays":60,"theme":"dark"}`, mustJSON(t, res))
+	assert.JSONEq(t, `{"syncIntervalMinutes":5,"retentionDays":60,"theme":"dark","loadOldEntries":false}`, mustJSON(t, res))
 }
 
 func TestSettingsGet_NoStore_Errors(t *testing.T) {
@@ -457,12 +457,14 @@ func TestSettingsSave_PersistsAndReturnsCurrentSettings(t *testing.T) {
 	res, err := dispatch(t, a, "settingsSave", map[string]any{
 		"syncIntervalMinutes": 5,
 		"retentionDays":       60,
+		"loadOldEntries":      true,
 	})
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"syncIntervalMinutes":5,"retentionDays":60,"theme":"dark"}`, mustJSON(t, res))
+	assert.JSONEq(t, `{"syncIntervalMinutes":5,"retentionDays":60,"theme":"dark","loadOldEntries":true}`, mustJSON(t, res))
 	require.NotNil(t, st.saved)
 	assert.Equal(t, 5, st.saved.SyncIntervalMinutes)
 	assert.Equal(t, "dark", st.saved.Theme, "a modal save must not reset the theme")
+	assert.True(t, st.saved.LoadOldEntries, "the backfill checkbox round-trips")
 	assert.Equal(t, 1, st.wakes, "saving must wake the scheduler")
 }
 
@@ -498,7 +500,7 @@ func TestSetTheme_PersistsThemeAndKeepsOtherSettings(t *testing.T) {
 	assert.Equal(t, "dark", st.saved.Theme)
 	assert.Equal(t, 5, st.saved.SyncIntervalMinutes, "setTheme must not touch the other settings")
 	assert.Equal(t, 60, st.saved.RetentionDays)
-	assert.JSONEq(t, `{"syncIntervalMinutes":5,"retentionDays":60,"theme":"dark"}`, mustJSON(t, res))
+	assert.JSONEq(t, `{"syncIntervalMinutes":5,"retentionDays":60,"theme":"dark","loadOldEntries":false}`, mustJSON(t, res))
 }
 
 func TestSetTheme_SaveError_Propagates(t *testing.T) {

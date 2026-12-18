@@ -27,6 +27,11 @@ type Feed struct {
 	SiteURL       string
 	LastFetchedAt time.Time // zero if never fetched
 	LastError     string    // last fetch failure, empty if healthy
+	// Watermark is the newest entry date ever seen from the feed.
+	// Syncs only store entries newer than it, so a widened retention
+	// window cannot flood the list with old unread entries. Zero if
+	// the feed has no dated entries yet (its full history loads).
+	Watermark time.Time
 }
 
 // Entry is a single article within a feed.
@@ -56,7 +61,8 @@ var schema = []string{
 		title TEXT NOT NULL DEFAULT '',
 		site_url TEXT NOT NULL DEFAULT '',
 		last_fetched_at INTEGER,
-		last_error TEXT NOT NULL DEFAULT ''
+		last_error TEXT NOT NULL DEFAULT '',
+		watermark INTEGER NOT NULL DEFAULT 0
 	)`,
 	`CREATE TABLE IF NOT EXISTS entries (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -109,7 +115,66 @@ func (s *Store) setup() error {
 			return fmt.Errorf("store: migrate: %w", err)
 		}
 	}
+	return s.migrate(ctx)
+}
+
+// migrate adds columns introduced after the first release. SQLite has
+// no ADD COLUMN IF NOT EXISTS, so the column list is checked first.
+func (s *Store) migrate(ctx context.Context) error {
+	has, err := hasColumn(ctx, s.db, "feeds", "watermark")
+	if err != nil || has {
+		return err
+	}
+	// The backfill runs in the same transaction as the ALTER: an
+	// existing feed starts at its newest cached entry, so the first
+	// sync after upgrading only adds genuinely new entries instead
+	// of reloading the whole feed as unread.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: migrate watermark: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx,
+		`ALTER TABLE feeds ADD COLUMN watermark INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return fmt.Errorf("store: migrate watermark: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE feeds SET watermark = COALESCE(
+			(SELECT MAX(e.published_at) FROM entries e
+			 WHERE e.feed_id = feeds.id AND e.published_at > 0), 0)`); err != nil {
+		return fmt.Errorf("store: migrate watermark: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: migrate watermark: %w", err)
+	}
 	return nil
+}
+
+// hasColumn reports whether table has the given column.
+func hasColumn(ctx context.Context, db *sql.DB, table, column string) (bool, error) {
+	// table is a package constant, never user input.
+	rows, err := db.QueryContext(ctx, `PRAGMA table_info(`+table+`)`)
+	if err != nil {
+		return false, fmt.Errorf("store: describe %s: %w", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var (
+			cid, notnull, pk int
+			name, typ        string
+			dflt             any // default is NULL, a number, or a quoted literal
+		)
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+			return false, fmt.Errorf("store: describe %s: %w", table, err)
+		}
+		if name == column {
+			return true, nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, fmt.Errorf("store: describe %s: %w", table, err)
+	}
+	return false, nil
 }
 
 // Close releases the underlying database connection.
