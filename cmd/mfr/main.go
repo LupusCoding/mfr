@@ -33,6 +33,9 @@ func main() {
 	if err != nil {
 		log.Printf("mfr: %v (using defaults)", err)
 	}
+	// The window has no status bar; the terminal is where users can
+	// confirm which interval actually took effect.
+	log.Printf("mfr: background sync every %s", cfg.SyncInterval())
 
 	syncer := fetch.NewSyncer(st, fetch.NewClient())
 
