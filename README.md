@@ -18,16 +18,21 @@ Binaries are written to `build/{os}/{binary}` — e.g. `build/linux/mfr`.
 
 ## Configuration
 
-Background sync runs every 15 minutes by default. To change the
-interval, create `~/.config/mfr/config.json` (or
-`$XDG_CONFIG_HOME/mfr/config.json`):
+Settings live in `~/.config/mfr/config.json` (or
+`$XDG_CONFIG_HOME/mfr/config.json`) and can be edited in the app via
+the gear button in the header — changes apply immediately, no restart:
 
-    {"syncIntervalMinutes": 30}
+    {"syncIntervalMinutes": 30, "retentionDays": 45}
 
-Omitted or non-positive values fall back to the default. Unknown keys
-are reported on startup instead of being silently ignored. The
-effective interval is printed on startup, e.g.
-`mfr: background sync every 15m0s`.
+- `syncIntervalMinutes` — background sync interval (default 15).
+- `retentionDays` — entries older than this are deleted on every
+  sync and never stored in the first place (default 30, max 90).
+  Entries without a publication date are always kept.
+
+Editing the file by hand works too: omitted or non-positive values
+fall back to the defaults, and unknown keys are reported on startup
+instead of being silently ignored. The effective settings are printed
+on startup, e.g. `mfr: background sync every 15m0s, entries kept 30 days`.
 
 ## Keyboard shortcuts
 
@@ -36,7 +41,7 @@ effective interval is printed on startup, e.g.
 | `j` / `k` | Next / previous entry — opens it and marks it read |
 | `m` | Toggle read / unread of the open entry |
 | `r` | Sync now |
-| `Esc` | Close the export dialog |
+| `Esc` | Close a dialog |
 
 `j`/`k` follow the vim convention used by Google Reader, Feedly and
 friends. Shortcuts are ignored while you are typing in a text field.

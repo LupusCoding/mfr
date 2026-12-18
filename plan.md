@@ -149,11 +149,11 @@ the DOM.
 7. **Sync visibility** — last-synced indicator; startup and ticker
    syncs notify the UI like manual syncs
 8. **Settings menu** — sync interval + retention window + OPML
-   import/export in a modal; changes apply without restart
+   import/export in a modal; changes apply without restart ✅
 9. **Feed editing** — custom feed names that survive sync, per-feed
    content filter
-10. **Retention & filtering** — drop entries older than N days
-    (default 30, max 90, configurable), store only entries matching
+10. **Retention & filtering** — ~~drop entries older than N days~~
+    (done in 8: prune + skip on fetch), store only entries matching
     a feed's filter; unfiltered feeds keep everything in the window
 
 ## Quality gates (from AGENTS.md)
