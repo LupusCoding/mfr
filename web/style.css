@@ -9,6 +9,7 @@
   --border: #e3e6ea;
   --accent: #2f6feb;
   --accent-weak: #e8f0fe;
+  --accent-fg: #ffffff;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -21,6 +22,7 @@
     --border: #2a2f38;
     --accent: #7aa5ff;
     --accent-weak: #233047;
+    --accent-fg: #10131a;
   }
 }
 
@@ -33,6 +35,7 @@
   --border: #2a2f38;
   --accent: #7aa5ff;
   --accent-weak: #233047;
+  --accent-fg: #10131a;
 }
 
 * {
@@ -91,7 +94,7 @@ body {
 .btn.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--accent-fg);
 }
 
 /* --- panes --- */
@@ -212,7 +215,7 @@ body {
   padding: 0 6px;
   border-radius: 999px;
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-fg);
   font-size: 12px;
 }
 
@@ -234,9 +237,26 @@ body {
 /* --- entries --- */
 
 .entry-item {
-  padding: 9px 12px;
+  position: relative;
+  padding: 9px 12px 9px 26px;
   border-bottom: 1px solid var(--border);
   cursor: pointer;
+}
+
+/* Unread entries carry a dot and full-contrast text; read entries go
+   muted, so the state is obvious at a glance in both themes. */
+.entry-item::before {
+  content: '';
+  position: absolute;
+  left: 11px;
+  top: 16px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.entry-item.unread::before {
+  background: var(--accent);
 }
 
 .entry-item:hover,
@@ -245,12 +265,14 @@ body {
 }
 
 .entry-title {
+  color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .entry-item.unread .entry-title {
+  color: var(--fg);
   font-weight: 600;
 }
 
