@@ -18,17 +18,51 @@ type storeAPI interface {
 	UpsertEntries(ctx context.Context, feedID int64, entries []store.Entry) error
 	SetFeedResult(ctx context.Context, id int64, fetchedAt time.Time, fetchErr string) error
 	UpdateFeedMeta(ctx context.Context, id int64, title, siteURL string) error
+	PruneEntries(ctx context.Context, publishedBefore time.Time) (int64, error)
 }
 
 // Syncer brings the store in line with the remote feeds.
 type Syncer struct {
 	store  storeAPI
 	client *Client
+	// retention, if set, returns how long entries are kept; it is
+	// called on every sync so a settings change applies immediately.
+	retention func() time.Duration
+}
+
+// Option configures a Syncer.
+type Option func(*Syncer)
+
+// WithRetention bounds how long entries live: older fetched entries
+// are never stored, and stored ones are pruned after each sync. The
+// function is evaluated per sync so the window can change at runtime.
+// A non-positive duration disables pruning.
+func WithRetention(age func() time.Duration) Option {
+	return func(s *Syncer) { s.retention = age }
 }
 
 // NewSyncer returns a syncer that reads and writes st via client.
-func NewSyncer(st storeAPI, client *Client) *Syncer {
-	return &Syncer{store: st, client: client}
+func NewSyncer(st storeAPI, client *Client, opts ...Option) *Syncer {
+	s := &Syncer{store: st, client: client}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
+}
+
+// cutoff returns the retention cutoff: entries published before it
+// are dropped. A zero time means "keep everything" (no retention).
+// Entries without a publication date are always kept — their age is
+// unknown, so deleting them would be a guess.
+func (s *Syncer) cutoff(now time.Time) time.Time {
+	if s.retention == nil {
+		return time.Time{}
+	}
+	age := s.retention()
+	if age <= 0 {
+		return time.Time{}
+	}
+	return now.Add(-age)
 }
 
 // Sync fetches every feed once. A feed's fetch failure is recorded in
@@ -39,12 +73,18 @@ func (s *Syncer) Sync(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("fetch: list feeds: %w", err)
 	}
+	cutoff := s.cutoff(time.Now())
 	var errs []error
 	for _, f := range feeds {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := s.syncFeed(ctx, f); err != nil {
+		if err := s.syncFeed(ctx, f, cutoff); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if !cutoff.IsZero() {
+		if _, err := s.store.PruneEntries(ctx, cutoff); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -52,8 +92,9 @@ func (s *Syncer) Sync(ctx context.Context) error {
 }
 
 // syncFeed refreshes one feed: remote content wins for metadata and
-// entries, while read state stays untouched (store's job).
-func (s *Syncer) syncFeed(ctx context.Context, f store.Feed) error {
+// entries, while read state stays untouched (store's job). Entries
+// older than the cutoff are not stored in the first place.
+func (s *Syncer) syncFeed(ctx context.Context, f store.Feed, cutoff time.Time) error {
 	at := time.Now()
 	parsed, err := s.client.Fetch(ctx, f.URL)
 	if err != nil {
@@ -64,36 +105,70 @@ func (s *Syncer) syncFeed(ctx context.Context, f store.Feed) error {
 	if err := s.store.UpdateFeedMeta(ctx, f.ID, parsed.Title, parsed.SiteURL); err != nil {
 		return fmt.Errorf("fetch: update feed %d: %w", f.ID, err)
 	}
-	if err := s.store.UpsertEntries(ctx, f.ID, parsed.Entries); err != nil {
+	if err := s.store.UpsertEntries(ctx, f.ID, withinRetention(parsed.Entries, cutoff)); err != nil {
 		return fmt.Errorf("fetch: upsert entries of feed %d: %w", f.ID, err)
 	}
 	return s.store.SetFeedResult(ctx, f.ID, at, "")
 }
 
-// Run performs an initial sync and then repeats it every interval,
-// logging failures, until ctx is canceled. onSync, if non-nil, is
-// called after every sync with its result: the scheduler runs outside
-// the bridge, so this is how the UI learns about startup and
-// background syncs.
-func (s *Syncer) Run(ctx context.Context, interval time.Duration, onSync func(error)) {
+// withinRetention drops entries published before the cutoff. A zero
+// cutoff keeps everything; undated entries are always kept.
+func withinRetention(entries []store.Entry, cutoff time.Time) []store.Entry {
+	if cutoff.IsZero() {
+		return entries
+	}
+	kept := make([]store.Entry, 0, len(entries))
+	for _, e := range entries {
+		if e.PublishedAt.IsZero() || !e.PublishedAt.Before(cutoff) {
+			kept = append(kept, e)
+		}
+	}
+	return kept
+}
+
+// Schedule configures the background sync loop.
+type Schedule struct {
+	// Next returns the interval until the next sync. It is re-read
+	// after every sync and whenever Wake signals, so settings
+	// changes apply without restarting the app.
+	Next func() time.Duration
+	// Wake signals that the settings changed. It may be nil.
+	Wake <-chan struct{}
+	// OnSync, if non-nil, is called after every sync with its result.
+	OnSync func(error)
+}
+
+// Run performs an initial sync and then repeats on the schedule,
+// logging failures, until ctx is canceled.
+func (s *Syncer) Run(ctx context.Context, sch Schedule) {
 	report := func() {
 		err := s.Sync(ctx)
 		if err != nil {
 			log.Printf("fetch: sync: %v", err)
 		}
-		if onSync != nil {
-			onSync(err)
+		if sch.OnSync != nil {
+			sch.OnSync(err)
 		}
 	}
 	report()
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
+	timer := time.NewTimer(sch.Next())
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-timer.C:
 			report()
+			timer.Reset(sch.Next())
+		case <-sch.Wake:
+			// Settings changed: re-arm with the new interval.
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer.Reset(sch.Next())
 		}
 	}
 }

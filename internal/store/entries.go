@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // EntryFilter selects which entries ListEntries returns.
@@ -156,6 +157,23 @@ func (s *Store) MarkRead(ctx context.Context, ids []int64, read bool) error {
 		return fmt.Errorf("store: mark read: %w", err)
 	}
 	return nil
+}
+
+// PruneEntries deletes entries published before the cutoff and
+// returns how many rows went away. It is how the retention window
+// bounds storage growth. Undated entries (published_at 0) are kept:
+// their age is unknown, so deleting them would be a guess.
+func (s *Store) PruneEntries(ctx context.Context, publishedBefore time.Time) (int64, error) {
+	res, err := s.db.ExecContext(ctx,
+		`DELETE FROM entries WHERE published_at > 0 AND published_at < ?`, toUnix(publishedBefore))
+	if err != nil {
+		return 0, fmt.Errorf("store: prune entries: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("store: prune entries: %w", err)
+	}
+	return n, nil
 }
 
 // UnreadCounts returns the unread entry count per feed; feeds without

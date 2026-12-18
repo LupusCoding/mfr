@@ -11,6 +11,7 @@ import (
 
 	"github.com/microcosm-cc/bluemonday"
 
+	"github.com/lupuscoding/mfr/internal/config"
 	"github.com/lupuscoding/mfr/internal/store"
 )
 
@@ -32,6 +33,14 @@ type syncer interface {
 	Sync(ctx context.Context) error
 }
 
+// settingsStore is the settings surface the bridge needs: read the
+// current values, persist new ones, and wake the scheduler.
+type settingsStore interface {
+	Get() config.Config
+	Save(config.Config) error
+	Wake() <-chan struct{}
+}
+
 // API serves bridge calls from the UI. Its methods return data, which
 // the webview JSON-marshals to JavaScript, or an error, which the UI
 // sees as a rejected promise.
@@ -39,6 +48,7 @@ type API struct {
 	ctx      context.Context
 	repo     repository
 	syncer   syncer
+	settings settingsStore
 	notify   func(event, data string)
 	sanitize *bluemonday.Policy
 
@@ -49,12 +59,15 @@ type API struct {
 }
 
 // New creates the bridge. notify pushes an event with a JSON payload
-// to the UI and must be safe to call from any goroutine.
-func New(ctx context.Context, repo repository, syncer syncer, notify func(event, data string)) *API {
+// to the UI and must be safe to call from any goroutine. syncer and
+// settings may be nil when the process has no scheduler or no
+// writable settings.
+func New(ctx context.Context, repo repository, syncer syncer, settings settingsStore, notify func(event, data string)) *API {
 	return &API{
 		ctx:      ctx,
 		repo:     repo,
 		syncer:   syncer,
+		settings: settings,
 		notify:   notify,
 		sanitize: bluemonday.UGCPolicy(),
 	}
@@ -103,6 +116,10 @@ func (a *API) Dispatch(method string, args ...json.RawMessage) (any, error) {
 		return a.markRead(ids, read)
 	case "syncNow":
 		return a.syncNow()
+	case "settingsGet":
+		return a.settingsGet()
+	case "settingsSave":
+		return a.settingsSave(args)
 	case "syncStatus":
 		return a.syncStatus()
 	case "importOPML":

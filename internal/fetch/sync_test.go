@@ -84,6 +84,57 @@ func TestSync_EmptyStore_NoError(t *testing.T) {
 	require.NoError(t, fetch.NewSyncer(newTestStore(t), fetch.NewClient()).Sync(context.Background()))
 }
 
+// Retention keeps storage bounded: old fetched entries never land,
+// undated ones always do, and pre-existing old rows are pruned.
+func TestSync_RetentionDropsOldEntriesAndPrunesStore(t *testing.T) {
+	ctx := context.Background()
+	srv := serveFile(t, "rss.xml")
+	s := newTestStore(t)
+	feed, err := s.AddFeed(ctx, srv.URL, "", "")
+	require.NoError(t, err)
+
+	// A row from before the retention window must go away on sync.
+	old := store.Entry{
+		GUID:        "https://example.com/old",
+		Title:       "Ancient",
+		PublishedAt: time.Now().AddDate(0, 0, -120),
+	}
+	require.NoError(t, s.UpsertEntries(ctx, feed.ID, []store.Entry{old}))
+
+	syncer := fetch.NewSyncer(s, fetch.NewClient(), fetch.WithRetention(
+		func() time.Duration { return 30 * 24 * time.Hour },
+	))
+	require.NoError(t, syncer.Sync(ctx))
+
+	entries, err := s.ListEntries(ctx, store.EntryFilter{FeedID: feed.ID})
+	require.NoError(t, err)
+	for _, e := range entries {
+		assert.NotEqual(t, "Ancient", e.Title, "entry outside the retention window was pruned")
+	}
+	// The 2024 fixtures are older than 30 days, so only the undated
+	// entry survives: age unknown, deleting it would be a guess.
+	require.Len(t, entries, 1)
+	assert.Equal(t, "Third article", entries[0].Title)
+}
+
+// A non-positive retention window means "keep everything".
+func TestSync_RetentionDisabled_StoresOldEntries(t *testing.T) {
+	ctx := context.Background()
+	srv := serveFile(t, "rss.xml")
+	s := newTestStore(t)
+	feed, err := s.AddFeed(ctx, srv.URL, "", "")
+	require.NoError(t, err)
+
+	syncer := fetch.NewSyncer(s, fetch.NewClient(), fetch.WithRetention(
+		func() time.Duration { return 0 },
+	))
+	require.NoError(t, syncer.Sync(ctx))
+
+	entries, err := s.ListEntries(ctx, store.EntryFilter{FeedID: feed.ID})
+	require.NoError(t, err)
+	assert.Len(t, entries, 3)
+}
+
 // failingStore fails ListFeeds; any other call is a test bug.
 type failingStore struct{ err error }
 
@@ -96,6 +147,9 @@ func (f *failingStore) SetFeedResult(context.Context, int64, time.Time, string) 
 }
 func (f *failingStore) UpdateFeedMeta(context.Context, int64, string, string) error {
 	panic("unexpected UpdateFeedMeta")
+}
+func (f *failingStore) PruneEntries(context.Context, time.Time) (int64, error) {
+	panic("unexpected PruneEntries")
 }
 
 func TestSync_ListFeedsError_Propagates(t *testing.T) {
@@ -125,6 +179,9 @@ func (s *signalingStore) SetFeedResult(context.Context, int64, time.Time, string
 func (s *signalingStore) UpdateFeedMeta(context.Context, int64, string, string) error {
 	panic("unexpected UpdateFeedMeta")
 }
+func (s *signalingStore) PruneEntries(context.Context, time.Time) (int64, error) {
+	panic("unexpected PruneEntries")
+}
 
 func TestRun_SyncsInitiallyAndStopsOnCancel(t *testing.T) {
 	st := &signalingStore{listed: make(chan struct{}, 1)}
@@ -134,7 +191,7 @@ func TestRun_SyncsInitiallyAndStopsOnCancel(t *testing.T) {
 	defer cancel()
 	done := make(chan struct{})
 	go func() {
-		syncer.Run(ctx, time.Hour, nil) // long interval: only the initial sync runs
+		syncer.Run(ctx, fetch.Schedule{Next: func() time.Duration { return time.Hour }}) // long interval: only the initial sync runs
 		close(done)
 	}()
 
@@ -161,7 +218,10 @@ func TestRun_ReportsEverySyncToObserver(t *testing.T) {
 	done := make(chan struct{})
 	reported := make(chan error, 4)
 	go func() {
-		syncer.Run(ctx, time.Millisecond, func(err error) { reported <- err })
+		syncer.Run(ctx, fetch.Schedule{
+			Next:   func() time.Duration { return time.Millisecond },
+			OnSync: func(err error) { reported <- err },
+		})
 		close(done)
 	}()
 
@@ -173,6 +233,46 @@ func TestRun_ReportsEverySyncToObserver(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatalf("sync %d was not reported to the observer", i+1)
 		}
+	}
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not stop after cancel")
+	}
+}
+
+// A settings change must shorten the wait without restarting the app:
+// the schedule re-reads Next after every wake.
+func TestRun_WakeReArmsWithNewInterval(t *testing.T) {
+	st := &signalingStore{listed: make(chan struct{}, 1)}
+	syncer := fetch.NewSyncer(st, fetch.NewClient())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	wake := make(chan struct{})
+	interval := time.Hour // first arm: too long for the test to observe
+	done := make(chan struct{})
+	reported := make(chan error, 4)
+	go func() {
+		syncer.Run(ctx, fetch.Schedule{
+			Next:   func() time.Duration { return interval },
+			Wake:   wake,
+			OnSync: func(err error) { reported <- err },
+		})
+		close(done)
+	}()
+
+	<-reported // initial sync
+	interval = time.Millisecond
+	wake <- struct{}{}
+
+	select {
+	case err := <-reported:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not re-arm with the new interval after a wake")
 	}
 
 	cancel()

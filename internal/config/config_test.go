@@ -74,3 +74,96 @@ func TestSyncInterval_FallsBackForNonPositiveValues(t *testing.T) {
 		})
 	}
 }
+
+func TestValidate_RejectsOutOfRangeValues(t *testing.T) {
+	tests := []struct {
+		name    string
+		cfg     config.Config
+		wantErr string
+	}{
+		{"valid", config.Config{SyncIntervalMinutes: 5, RetentionDays: 30}, ""},
+		{"interval below one minute", config.Config{SyncIntervalMinutes: 0, RetentionDays: 30}, "syncIntervalMinutes"},
+		{"retention below one day", config.Config{SyncIntervalMinutes: 5, RetentionDays: 0}, "retentionDays"},
+		{"retention above the cap", config.Config{SyncIntervalMinutes: 5, RetentionDays: 91}, "retentionDays"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.cfg.Validate()
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.wantErr)
+		})
+	}
+}
+
+func TestSave_RoundTripsThroughLoad(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nested", "config.json")
+	want := config.Config{SyncIntervalMinutes: 7, RetentionDays: 60}
+
+	require.NoError(t, config.Save(path, want))
+
+	got, err := config.Load(path)
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+}
+
+func TestSave_InvalidConfig_LeavesFileUntouched(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	require.NoError(t, config.Save(path, config.Config{SyncIntervalMinutes: 5, RetentionDays: 30}))
+
+	err := config.Save(path, config.Config{SyncIntervalMinutes: 5, RetentionDays: 999})
+	require.Error(t, err)
+
+	got, err := config.Load(path)
+	require.NoError(t, err)
+	assert.Equal(t, 30, got.RetentionDays, "previous settings must survive a rejected save")
+}
+
+func TestOpenStore_MissingFile_YieldsDefaults(t *testing.T) {
+	store, err := config.OpenStore(filepath.Join(t.TempDir(), "nope.json"))
+
+	require.NoError(t, err)
+	cfg := store.Get()
+	assert.Equal(t, config.DefaultSyncIntervalMinutes, cfg.SyncIntervalMinutes)
+	assert.Equal(t, config.DefaultRetentionDays, cfg.RetentionDays)
+}
+
+func TestStore_SaveUpdatesViewAndWakesScheduler(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	store, err := config.OpenStore(path)
+	require.NoError(t, err)
+
+	require.NoError(t, store.Save(config.Config{SyncIntervalMinutes: 3, RetentionDays: 60}))
+	assert.Equal(t, 3, store.Get().SyncIntervalMinutes)
+	assert.Equal(t, 60, store.Get().RetentionDays)
+
+	select {
+	case <-store.Wake():
+	default:
+		t.Fatal("Save did not wake the scheduler")
+	}
+
+	// The change is on disk too, so it survives a restart.
+	got, err := config.Load(path)
+	require.NoError(t, err)
+	assert.Equal(t, config.Config{SyncIntervalMinutes: 3, RetentionDays: 60}, got)
+}
+
+func TestStore_SaveInvalid_KeepsOldValuesAndDoesNotWake(t *testing.T) {
+	store, err := config.OpenStore(filepath.Join(t.TempDir(), "config.json"))
+	require.NoError(t, err)
+	require.NoError(t, store.Save(config.Config{SyncIntervalMinutes: 3, RetentionDays: 30}))
+	<-store.Wake() // consume the wake from the valid save
+
+	require.Error(t, store.Save(config.Config{SyncIntervalMinutes: 0, RetentionDays: 30}))
+	assert.Equal(t, 3, store.Get().SyncIntervalMinutes)
+
+	select {
+	case <-store.Wake():
+		t.Fatal("a rejected save must not wake the scheduler")
+	default:
+	}
+}

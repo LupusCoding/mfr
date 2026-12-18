@@ -40,6 +40,31 @@ func TestUpsertEntries_RoundTrip(t *testing.T) {
 	assert.False(t, got.IsRead, "new entries start unread")
 }
 
+func TestPruneEntries_DeletesOnlyEntriesOlderThanCutoff(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	feed := seedFeed(t, s)
+
+	day := func(d int) time.Time { return time.Date(2024, 5, d, 0, 0, 0, 0, time.UTC) }
+	require.NoError(t, s.UpsertEntries(ctx, feed.ID, []store.Entry{
+		{GUID: "old", Title: "Old", PublishedAt: day(1)},
+		{GUID: "edge", Title: "Edge", PublishedAt: day(10)},
+		{GUID: "new", Title: "New", PublishedAt: day(20)},
+		{GUID: "undated", Title: "Undated"}, // published_at 0: age unknown, keep
+	}))
+
+	n, err := s.PruneEntries(ctx, day(10))
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, n, "only the strictly older entry is deleted")
+
+	remaining := listEntries(t, s, store.EntryFilter{FeedID: feed.ID})
+	titles := make([]string, 0, len(remaining))
+	for _, e := range remaining {
+		titles = append(titles, e.Title)
+	}
+	assert.ElementsMatch(t, []string{"Edge", "New", "Undated"}, titles)
+}
+
 func TestUpsertEntries_UpdatesExistingWithoutResettingRead(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)

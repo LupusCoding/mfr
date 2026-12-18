@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/webview/webview_go"
 
@@ -29,20 +30,26 @@ func main() {
 
 	// A broken config file must not stop the app: log it and run
 	// with the defaults.
-	cfg, err := config.Load(configPath())
+	settings, err := config.OpenStore(configPath())
 	if err != nil {
 		log.Printf("mfr: %v (using defaults)", err)
 	}
 	// The window has no status bar; the terminal is where users can
-	// confirm which interval actually took effect.
-	log.Printf("mfr: background sync every %s", cfg.SyncInterval())
+	// confirm which settings actually took effect.
+	cfg := settings.Get()
+	log.Printf("mfr: background sync every %s, entries kept %d days",
+		cfg.SyncInterval(), cfg.RetentionDays)
 
-	syncer := fetch.NewSyncer(st, fetch.NewClient())
+	syncer := fetch.NewSyncer(st, fetch.NewClient(), fetch.WithRetention(
+		func() time.Duration {
+			return time.Duration(settings.Get().RetentionDays) * 24 * time.Hour
+		},
+	))
 
 	w := webview.New(false)
 	defer w.Destroy()
 
-	bridge := api.New(ctx, st, syncer, func(event, data string) {
+	bridge := api.New(ctx, st, syncer, settings, func(event, data string) {
 		w.Dispatch(func() {
 			w.Eval(fmt.Sprintf("window.__mfr_emit(%q, %s)", event, data))
 		})
@@ -59,7 +66,11 @@ func main() {
 	}
 	w.SetHtml(page)
 
-	go syncer.Run(ctx, cfg.SyncInterval(), bridge.NotifySyncDone)
+	go syncer.Run(ctx, fetch.Schedule{
+		Next:   func() time.Duration { return settings.Get().SyncInterval() },
+		Wake:   settings.Wake(),
+		OnSync: bridge.NotifySyncDone,
+	})
 
 	w.Run()
 }
