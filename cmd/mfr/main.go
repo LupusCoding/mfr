@@ -7,17 +7,15 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/webview/webview_go"
 
 	"github.com/lupuscoding/mfr/internal/api"
+	"github.com/lupuscoding/mfr/internal/config"
 	"github.com/lupuscoding/mfr/internal/fetch"
 	"github.com/lupuscoding/mfr/internal/store"
 	"github.com/lupuscoding/mfr/web"
 )
-
-const syncInterval = 15 * time.Minute
 
 func main() {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -28,6 +26,13 @@ func main() {
 		log.Fatal(err)
 	}
 	defer func() { _ = st.Close() }()
+
+	// A broken config file must not stop the app: log it and run
+	// with the defaults.
+	cfg, err := config.Load(configPath())
+	if err != nil {
+		log.Printf("mfr: %v (using defaults)", err)
+	}
 
 	syncer := fetch.NewSyncer(st, fetch.NewClient())
 
@@ -51,7 +56,7 @@ func main() {
 	}
 	w.SetHtml(page)
 
-	go syncer.Run(ctx, syncInterval)
+	go syncer.Run(ctx, cfg.SyncInterval())
 
 	w.Run()
 }
@@ -79,4 +84,18 @@ func dataDir() (string, error) {
 		return "", fmt.Errorf("locate home dir: %w", err)
 	}
 	return filepath.Join(home, ".local", "share", "mfr"), nil
+}
+
+// configPath resolves $XDG_CONFIG_HOME/mfr/config.json, falling back
+// to ~/.config/mfr/config.json. It returns "" when no home is known;
+// config.Load treats that as "no file" and uses the defaults.
+func configPath() string {
+	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
+		return filepath.Join(xdg, "mfr", "config.json")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".config", "mfr", "config.json")
 }
