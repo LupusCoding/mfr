@@ -71,7 +71,10 @@ entries (id, feed_id, guid, title, link, author, published_at,
   set, otherwise falls back to `title`.
 - `filter` is include-only and applied when entries are stored: keep
   an entry when its title contains the filter text (case-insensitive
-  substring). An empty filter keeps everything.
+  substring). An empty filter keeps everything. Filtered-out entries
+  still advance the watermark — it marks what the feed has published,
+  so clearing a filter later cannot flood the list with the entries
+  it hid.
 - Unread counts derived: `SELECT feed_id, COUNT(*) ... WHERE is_read = 0`.
 - `guid` falls back to link, then to a hash of title+date when missing.
 - `feeds.last_error` holds fetch failures so one broken feed never blocks others.
@@ -175,11 +178,11 @@ the DOM.
    to the feed title) and survives sync; per-feed filter stores only
    entries whose title contains the filter text (case-insensitive
    substring, empty = keep all); subscriptions unique on
-   (url, name, filter) so one URL can be added repeatedly
+   (url, name, filter) so one URL can be added repeatedly ✅
 10. **Retention & filtering** — ~~drop entries older than N days~~
     (done in 8: prune + skip on fetch), store only entries matching
     a feed's filter (semantics decided in 9, applied at store time);
-    unfiltered feeds keep everything in the window
+    unfiltered feeds keep everything in the window ✅
 11. **Stars & mark-unread** — star button (star replaces the unread
     dot and survives read state, starred entries exempt from pruning),
     visible mark-unread button, `s` keybinding ✅

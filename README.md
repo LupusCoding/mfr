@@ -35,6 +35,24 @@ fall back to the defaults, and unknown keys are reported on startup
 instead of being silently ignored. The effective settings are printed
 on startup, e.g. `mfr: background sync every 15m0s, entries kept 30 days`.
 
+## Feeds
+
+"Add feed" at the top of the sidebar opens a dialog with three
+fields; the ✎ button on a feed row reopens it for an existing feed:
+
+- **Feed URL** — the feed's XML address. Required, and locked once
+  the subscription exists.
+- **Display name** — optional; the sidebar shows it instead of the
+  title the feed itself reports. Syncs never overwrite it.
+- **Title filter** — optional, include-only: from then on only
+  entries whose title contains this text (ignoring case) are
+  stored. It never removes entries already in the database; leave
+  it empty to keep everything.
+
+The same URL can be subscribed several times with different names or
+filters — each subscription has its own entries and read state. Only
+an exact duplicate is rejected.
+
 ## Keyboard shortcuts
 
 | Key | Action |
