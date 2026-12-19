@@ -139,6 +139,12 @@ the DOM.
   Adding a language later = adding a dictionary (and later a language
   picker) — no strings need to be touched in the HTML/JS logic.
 - Hardcoded user-visible English in `web/` is prohibited (see AGENTS.md).
+- **Open question for multi-locale**: de/es/zh/ja/sv/fi are all likely,
+  and one file per language (`en.json`, `de.json`, …) may be easier to
+  maintain than a growing `i18n.js`. Note that the UI cannot `fetch()`
+  JSON files — the webview's opaque origin blocks it — so a split would
+  have to be embedded and injected by Go. Deferred until the second
+  language actually lands (see Deferred).
 
 ## Sync strategy
 
@@ -152,9 +158,16 @@ the DOM.
 
 ## Build / platform notes
 
-- **Linux**: `webkit2gtk` dev libraries required to build; WebKitGTK at runtime
-- **macOS**: works out of the box (WKWebView)
-- **Windows**: WebView2 runtime (preinstalled on Windows 11)
+- **Linux**: `webkit2gtk` dev libraries required to build; WebKitGTK at
+  runtime. `make build` / `make check` set `PKG_CONFIG_PATH` to the
+  bundled 4.0→4.1 pkg-config shim automatically.
+- **macOS**: works out of the box (WKWebView) but can only be **built
+  on a Mac** — cgo needs the Apple SDK and the WebKit framework, so a
+  Linux machine cannot cross-compile it. With Xcode CLT installed:
+  `make build-macos` (no shim needed there).
+- **Windows**: WebView2 runtime (preinstalled on Windows 11).
+  Cross-compiling from Linux is possible without code changes (needs
+  `gcc-mingw-w64`) but has never been run — **deferred**, see below.
 
 ## Implementation order
 
@@ -205,3 +218,11 @@ the DOM.
 
 JSON Feed support, full-text search, full-text fetch (readability-style),
 folders.
+
+- **Windows build** — cross-compile from Linux with `gcc-mingw-w64`
+  (`make build-windows`); no code changes expected, never tested.
+- **i18n restructure** — likely locales: German, Spanish, Chinese,
+  Japanese, Swedish, Finnish. Decide whether strings stay in
+  `web/i18n.js` or move to per-language JSON embedded and injected by
+  Go (the opaque origin rules out `fetch()`). Decided when the second
+  language lands.
