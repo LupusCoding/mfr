@@ -10,11 +10,43 @@ Requires GTK3 and WebKitGTK development libraries:
     sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
 
 Ubuntu 26.04+ no longer ships `webkit2gtk-4.0`, which `webview_go` expects
-via pkg-config — use the bundled compatibility shim:
+via pkg-config — use the bundled compatibility shim. The Makefile puts it
+on `PKG_CONFIG_PATH` for you:
+
+    make build     # host OS binary -> build/<os>/mfr
+    make check     # gofmt + vet + JS syntax + tests + coverage + build
+    make test      # go test ./...
+    make cover     # coverage over ./internal/... (gate: >= 70%)
+    make run       # build and start
+
+Other targets: `build-linux`, `build-macos`, `build-windows`, `vet`,
+`fmt`, `js`, `clean`. Cross-arch builds take `GOARCH`, e.g.
+`make build-linux GOARCH=arm64`.
+
+Without make:
 
     PKG_CONFIG_PATH=$PWD/build/pkgconfig go build -o build/$(go env GOOS)/mfr ./cmd/mfr
 
 Binaries are written to `build/{os}/{binary}` — e.g. `build/linux/mfr`.
+
+### macOS
+
+macOS binaries can only be built **on macOS**: `webview_go` is cgo and
+needs the Apple SDK plus the WebKit framework, so a Linux machine cannot
+cross-compile them. On a Mac with the Xcode Command Line Tools
+(`xcode-select --install`), clone the repository and run
+
+    make build-macos        # -> build/darwin/mfr
+
+The pkg-config shim is Linux-only and unnecessary on macOS.
+
+### Windows (deferred)
+
+Cross-compiling windows/amd64 from Linux needs a mingw-w64 C compiler
+(`sudo apt install gcc-mingw-w64`); no code changes are required, but the
+build has never been run — Windows stays on the deferred list in
+plan.md. `make build-windows` fails with that hint when the compiler is
+missing.
 
 ## Configuration
 
