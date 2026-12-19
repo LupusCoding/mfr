@@ -224,4 +224,13 @@ func TestOpen_LegacySchema_BackfillsWatermarkFromCache(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, got.Watermark.Equal(newest),
 		"watermark backfilled from the newest cached entry, got %v", got.Watermark)
+
+	// The entries table also predates the starred column; reading it
+	// back proves the migration added it (the scan needs it).
+	legacy, err := s.ListEntries(context.Background(), store.EntryFilter{FeedID: 1})
+	require.NoError(t, err)
+	require.Len(t, legacy, 3)
+	for _, e := range legacy {
+		assert.False(t, e.Starred, "legacy rows start unstarred")
+	}
 }

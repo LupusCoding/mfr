@@ -45,6 +45,9 @@ type Entry struct {
 	PublishedAt time.Time
 	ContentHTML string
 	IsRead      bool
+	// Starred marks an article the reader wants to keep: the star
+	// shows instead of the unread dot, and pruning skips it.
+	Starred bool
 }
 
 // Store is a SQLite-backed repository for feeds and entries.
@@ -74,6 +77,7 @@ var schema = []string{
 		published_at INTEGER NOT NULL DEFAULT 0,
 		content_html TEXT NOT NULL DEFAULT '',
 		is_read INTEGER NOT NULL DEFAULT 0,
+		starred INTEGER NOT NULL DEFAULT 0,
 		UNIQUE(feed_id, guid)
 	)`,
 	`CREATE INDEX IF NOT EXISTS idx_entries_feed_published
@@ -119,33 +123,46 @@ func (s *Store) setup() error {
 }
 
 // migrate adds columns introduced after the first release. SQLite has
-// no ADD COLUMN IF NOT EXISTS, so the column list is checked first.
+// no ADD COLUMN IF NOT EXISTS, so each column is checked first.
 func (s *Store) migrate(ctx context.Context) error {
-	has, err := hasColumn(ctx, s.db, "feeds", "watermark")
-	if err != nil || has {
-		return err
-	}
-	// The backfill runs in the same transaction as the ALTER: an
-	// existing feed starts at its newest cached entry, so the first
-	// sync after upgrading only adds genuinely new entries instead
-	// of reloading the whole feed as unread.
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("store: migrate watermark: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx,
-		`ALTER TABLE feeds ADD COLUMN watermark INTEGER NOT NULL DEFAULT 0`); err != nil {
-		return fmt.Errorf("store: migrate watermark: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx,
+	// The watermark backfill runs in the same transaction as the
+	// ALTER: an existing feed starts at its newest cached entry, so
+	// the first sync after upgrading only adds genuinely new entries
+	// instead of reloading the whole feed as unread.
+	if err := s.addColumn(ctx, "feeds", "watermark",
+		`watermark INTEGER NOT NULL DEFAULT 0`,
 		`UPDATE feeds SET watermark = COALESCE(
 			(SELECT MAX(e.published_at) FROM entries e
 			 WHERE e.feed_id = feeds.id AND e.published_at > 0), 0)`); err != nil {
-		return fmt.Errorf("store: migrate watermark: %w", err)
+		return err
+	}
+	return s.addColumn(ctx, "entries", "starred", `starred INTEGER NOT NULL DEFAULT 0`, "")
+}
+
+// addColumn adds column to table when it is missing, running the
+// optional backfill statement in the same transaction so a partial
+// migration cannot be mistaken for a completed one. table, column,
+// and decl are package constants, never user input.
+func (s *Store) addColumn(ctx context.Context, table, column, decl, backfill string) error {
+	has, err := hasColumn(ctx, s.db, table, column)
+	if err != nil || has {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: migrate %s.%s: %w", table, column, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE `+table+` ADD COLUMN `+decl); err != nil {
+		return fmt.Errorf("store: migrate %s.%s: %w", table, column, err)
+	}
+	if backfill != "" {
+		if _, err := tx.ExecContext(ctx, backfill); err != nil {
+			return fmt.Errorf("store: migrate %s.%s: %w", table, column, err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("store: migrate watermark: %w", err)
+		return fmt.Errorf("store: migrate %s.%s: %w", table, column, err)
 	}
 	return nil
 }

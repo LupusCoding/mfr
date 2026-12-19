@@ -267,6 +267,25 @@ body {
   background: var(--accent);
 }
 
+/* A star replaces the unread dot entirely: it is the stronger signal,
+   and it must stay visible on read entries too — that is the point
+   of starring. */
+.entry-item.starred::before {
+  content: '\2605';
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: none;
+  font-size: 11px;
+  line-height: 1;
+  top: 11px;
+  color: var(--muted);
+}
+
+.entry-item.starred.unread::before {
+  color: var(--accent);
+}
+
 .entry-item:hover,
 .entry-item.selected {
   background: var(--accent-weak);
@@ -297,6 +316,19 @@ body {
 
 .reader-pane {
   padding: 20px 28px 40px;
+}
+
+.reader-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.reader-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .reader-title {

@@ -11,6 +11,7 @@ window.mfr = {
   addFeed: (url) => rpc('addFeed', url),
   removeFeed: (id) => rpc('removeFeed', id),
   markRead: (ids, read) => rpc('markRead', ids, read),
+  starEntry: (id, starred) => rpc('starEntry', id, starred),
   syncNow: () => rpc('syncNow'),
   syncStatus: () => rpc('syncStatus'),
   settingsGet: () => rpc('settingsGet'),
@@ -25,6 +26,7 @@ const state = {
   entries: [],
   feedId: 0, // 0 = all feeds
   entryId: 0, // currently open entry
+  currentEntry: null, // detail of the open entry (from getEntry)
   lastSyncAt: 0, // epoch ms of the last reported sync
 };
 
@@ -145,6 +147,7 @@ function renderEntries() {
     const li = document.createElement('li');
     li.className = 'entry-item';
     if (!entry.isRead) li.classList.add('unread');
+    if (entry.starred) li.classList.add('starred');
     if (entry.id === state.entryId) li.classList.add('selected');
     li.addEventListener('click', () => openEntry(entry.id));
 
@@ -184,11 +187,26 @@ function showReader(entry) {
     .join(' \u00B7 ');
   // contentHtml is sanitized by Go (bluemonday) before it gets here.
   document.getElementById('reader-body').innerHTML = entry.contentHtml || '';
+  updateReaderActions();
 }
 
 function hideReader() {
   document.getElementById('reader').hidden = true;
   document.getElementById('reader-empty').hidden = false;
+  state.currentEntry = null;
+}
+
+// updateReaderActions syncs the reader toolbar with the open entry:
+// the star glyph and the read/unread label follow its state.
+function updateReaderActions() {
+  const entry = state.currentEntry;
+  if (!entry) return;
+  const star = document.getElementById('reader-star');
+  star.textContent = entry.starred ? '\u2605' : '\u2606';
+  star.title = t(entry.starred ? 'entries.unstar' : 'entries.star');
+  star.setAttribute('aria-pressed', String(entry.starred));
+  const unread = document.getElementById('reader-unread');
+  unread.textContent = t(entry.isRead ? 'entries.markUnread' : 'entries.markRead');
 }
 
 // --- actions -------------------------------------------------------
@@ -218,6 +236,7 @@ async function openEntry(id) {
     const res = await window.mfr.getEntry(id);
     const entry = res.entry;
     state.entryId = id;
+    state.currentEntry = entry;
     showReader(entry);
     renderEntries(); // show the selection right away
     if (!entry.isRead) {
@@ -230,6 +249,7 @@ async function openEntry(id) {
       if (listed) listed.isRead = true;
       await refreshFeeds(); // badges come from the store
       renderEntries();
+      updateReaderActions();
     }
   } catch (err) {
     toast('toast.loadFailed');
@@ -281,16 +301,37 @@ function moveSelection(delta) {
 }
 
 async function toggleRead() {
-  const entry = state.entries.find((e) => e.id === state.entryId);
+  const entry = state.currentEntry;
   if (!entry) return;
   try {
     const read = !entry.isRead;
     await window.mfr.markRead([entry.id], read);
     entry.isRead = read;
+    const listed = state.entries.find((e) => e.id === entry.id);
+    if (listed) listed.isRead = read;
     renderEntries();
+    updateReaderActions();
     await refreshFeeds(); // badges come from the store
   } catch (err) {
     toast('toast.markFailed');
+  }
+}
+
+// toggleStar flags the open entry as worth keeping: the star shows
+// instead of the unread dot and shields the entry from pruning.
+async function toggleStar() {
+  const entry = state.currentEntry;
+  if (!entry) return;
+  try {
+    const starred = !entry.starred;
+    await window.mfr.starEntry(entry.id, starred);
+    entry.starred = starred;
+    const listed = state.entries.find((e) => e.id === entry.id);
+    if (listed) listed.starred = starred;
+    renderEntries();
+    updateReaderActions();
+  } catch (err) {
+    toast('toast.starFailed');
   }
 }
 
@@ -449,6 +490,9 @@ function init() {
     if (event.target.id === 'settings-modal') closeSettings(); // backdrop
   });
 
+  document.getElementById('reader-star').addEventListener('click', toggleStar);
+  document.getElementById('reader-unread').addEventListener('click', toggleRead);
+
   document.getElementById('settings-import').addEventListener('click', () => {
     document.getElementById('import-file').click();
   });
@@ -488,6 +532,10 @@ function init() {
       case 'm':
         event.preventDefault();
         toggleRead();
+        break;
+      case 's':
+        event.preventDefault();
+        toggleStar();
         break;
       case 'r':
         event.preventDefault();

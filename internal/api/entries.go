@@ -32,6 +32,7 @@ type entryJSON struct {
 	Author      string `json:"author,omitempty"`
 	PublishedAt string `json:"publishedAt,omitempty"`
 	IsRead      bool   `json:"isRead"`
+	Starred     bool   `json:"starred"`
 }
 
 type entryDetailJSON struct {
@@ -49,12 +50,13 @@ type getEntryResponse struct {
 
 func newEntryJSON(e store.Entry) entryJSON {
 	out := entryJSON{
-		ID:     e.ID,
-		FeedID: e.FeedID,
-		Title:  e.Title,
-		Link:   e.Link,
-		Author: e.Author,
-		IsRead: e.IsRead,
+		ID:      e.ID,
+		FeedID:  e.FeedID,
+		Title:   e.Title,
+		Link:    e.Link,
+		Author:  e.Author,
+		IsRead:  e.IsRead,
+		Starred: e.Starred,
 	}
 	if !e.PublishedAt.IsZero() {
 		out.PublishedAt = e.PublishedAt.Format(time.RFC3339)
@@ -88,6 +90,13 @@ func (a *API) getEntry(id int64) (any, error) {
 func (a *API) markRead(ids []int64, read bool) (any, error) {
 	if err := a.repo.MarkRead(a.ctx, ids, read); err != nil {
 		return nil, fmt.Errorf("api: mark read: %w", err)
+	}
+	return nil, nil
+}
+
+func (a *API) starEntry(id int64, starred bool) (any, error) {
+	if err := a.repo.SetStarred(a.ctx, id, starred); err != nil {
+		return nil, fmt.Errorf("api: star entry: %w", err)
 	}
 	return nil, nil
 }

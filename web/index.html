@@ -35,7 +35,13 @@
     <article class="pane reader-pane">
       <p id="reader-empty" class="empty" data-i18n="reader.empty"></p>
       <div id="reader" hidden>
-        <h1 id="reader-title" class="reader-title"></h1>
+        <div class="reader-head">
+          <h1 id="reader-title" class="reader-title"></h1>
+          <div class="reader-actions">
+            <button id="reader-star" class="btn" type="button" aria-pressed="false"></button>
+            <button id="reader-unread" class="btn" type="button"></button>
+          </div>
+        </div>
         <p id="reader-meta" class="reader-meta"></p>
         <div id="reader-body" class="reader-body"></div>
       </div>

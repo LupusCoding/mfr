@@ -26,6 +26,7 @@ type repository interface {
 	ListEntries(ctx context.Context, filter store.EntryFilter) ([]store.Entry, error)
 	GetEntry(ctx context.Context, id int64) (*store.Entry, error)
 	MarkRead(ctx context.Context, ids []int64, read bool) error
+	SetStarred(ctx context.Context, id int64, starred bool) error
 }
 
 // syncer refreshes the feeds in the background.
@@ -114,6 +115,16 @@ func (a *API) Dispatch(method string, args ...json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return a.markRead(ids, read)
+	case "starEntry":
+		var id int64
+		var starred bool
+		if err := decodeArg(args, 0, &id); err != nil {
+			return nil, err
+		}
+		if err := decodeArg(args, 1, &starred); err != nil {
+			return nil, err
+		}
+		return a.starEntry(id, starred)
 	case "syncNow":
 		return a.syncNow()
 	case "settingsGet":

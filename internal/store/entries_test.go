@@ -38,6 +38,54 @@ func TestUpsertEntries_RoundTrip(t *testing.T) {
 	assert.True(t, got.PublishedAt.Equal(pub))
 	assert.Equal(t, "<p>Hi</p>", got.ContentHTML)
 	assert.False(t, got.IsRead, "new entries start unread")
+	assert.False(t, got.Starred, "new entries start unstarred")
+}
+
+func TestSetStarred_TogglesStarState(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	feed := seedFeed(t, s)
+	require.NoError(t, s.UpsertEntries(ctx, feed.ID, []store.Entry{{GUID: "g1"}}))
+	id := idOf(t, listEntries(t, s, store.EntryFilter{FeedID: feed.ID}), "g1")
+
+	require.NoError(t, s.SetStarred(ctx, id, true))
+	got, err := s.GetEntry(ctx, id)
+	require.NoError(t, err)
+	assert.True(t, got.Starred)
+
+	require.NoError(t, s.SetStarred(ctx, id, false))
+	got, err = s.GetEntry(ctx, id)
+	require.NoError(t, err)
+	assert.False(t, got.Starred)
+}
+
+func TestSetStarred_UnknownID_SkippedWithoutError(t *testing.T) {
+	require.NoError(t, newTestStore(t).SetStarred(context.Background(), 999, true))
+}
+
+// A starred entry survives retention: the reader flagged it as worth
+// having, so pruning must not delete it even when it is old.
+func TestPruneEntries_KeepsStarredEntries(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	feed := seedFeed(t, s)
+
+	day := func(d int) time.Time { return time.Date(2024, 5, d, 0, 0, 0, 0, time.UTC) }
+	require.NoError(t, s.UpsertEntries(ctx, feed.ID, []store.Entry{
+		{GUID: "old-unstarred", Title: "Old unstarred", PublishedAt: day(1)},
+		{GUID: "old-starred", Title: "Old starred", PublishedAt: day(1)},
+	}))
+	entries := listEntries(t, s, store.EntryFilter{FeedID: feed.ID})
+	require.NoError(t, s.SetStarred(ctx, idOf(t, entries, "old-starred"), true))
+
+	n, err := s.PruneEntries(ctx, day(10))
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, n, "only the unstarred old entry is deleted")
+
+	remaining := listEntries(t, s, store.EntryFilter{FeedID: feed.ID})
+	require.Len(t, remaining, 1)
+	assert.Equal(t, "Old starred", remaining[0].Title)
+	assert.True(t, remaining[0].Starred)
 }
 
 // published_at is written once: undated entries are stamped with the

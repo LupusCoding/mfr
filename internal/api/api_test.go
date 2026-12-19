@@ -35,6 +35,8 @@ type fakeRepo struct {
 	gotFilter  store.EntryFilter
 	markedIDs  []int64
 	markedRead bool
+	starredID  int64
+	starred    bool
 	exists     map[string]bool // URLs whose AddFeed fails with ErrFeedExists
 }
 
@@ -76,6 +78,11 @@ func (f *fakeRepo) GetEntry(context.Context, int64) (*store.Entry, error) {
 
 func (f *fakeRepo) MarkRead(_ context.Context, ids []int64, read bool) error {
 	f.markedIDs, f.markedRead = ids, read
+	return nil
+}
+
+func (f *fakeRepo) SetStarred(_ context.Context, id int64, starred bool) error {
+	f.starredID, f.starred = id, starred
 	return nil
 }
 
@@ -144,6 +151,7 @@ func TestDispatch_ListEntries_PassesFilterAndShapesJSON(t *testing.T) {
 			Author:      "Ada",
 			PublishedAt: time.Date(2024, 4, 1, 10, 0, 0, 0, time.UTC),
 			IsRead:      true,
+			Starred:     true,
 		}},
 	}
 	a := api.New(context.Background(), repo, nil, nil, nil)
@@ -156,7 +164,7 @@ func TestDispatch_ListEntries_PassesFilterAndShapesJSON(t *testing.T) {
 	assert.JSONEq(t, `{"entries": [{
 		"id": 7, "feedId": 1, "title": "Hello",
 		"link": "https://x.example/1", "author": "Ada",
-		"publishedAt": "2024-04-01T10:00:00Z", "isRead": true
+		"publishedAt": "2024-04-01T10:00:00Z", "isRead": true, "starred": true
 	}]}`, mustJSON(t, res))
 }
 
@@ -282,6 +290,37 @@ func TestDispatch_MarkRead_PassesIDsAndFlag(t *testing.T) {
 			assert.Equal(t, tt.read, repo.markedRead)
 		})
 	}
+}
+
+func TestDispatch_StarEntry_PassesIDAndFlag(t *testing.T) {
+	tests := []struct {
+		name    string
+		id      int64
+		starred bool
+	}{
+		{"star", 7, true},
+		{"unstar", 7, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &fakeRepo{}
+			a := api.New(context.Background(), repo, nil, nil, nil)
+
+			res, err := dispatch(t, a, "starEntry", tt.id, tt.starred)
+			require.NoError(t, err)
+			assert.Nil(t, res)
+			assert.Equal(t, tt.id, repo.starredID)
+			assert.Equal(t, tt.starred, repo.starred)
+		})
+	}
+}
+
+func TestDispatch_StarEntry_MissingArgument_Errors(t *testing.T) {
+	a := api.New(context.Background(), &fakeRepo{}, nil, nil, nil)
+
+	_, err := dispatch(t, a, "starEntry", int64(7))
+
+	require.ErrorContains(t, err, "missing argument")
 }
 
 func TestDispatch_ImportOPML_AddsNewAndSkipsExisting(t *testing.T) {

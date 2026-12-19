@@ -107,7 +107,7 @@ func listEntriesQuery(f EntryFilter) (string, []any) {
 		conds []string
 		args  []any
 	)
-	b.WriteString(`SELECT id, feed_id, guid, title, link, author, published_at, content_html, is_read FROM entries`)
+	b.WriteString(`SELECT id, feed_id, guid, title, link, author, published_at, content_html, is_read, starred FROM entries`)
 	if f.FeedID != 0 {
 		conds = append(conds, `feed_id = ?`)
 		args = append(args, f.FeedID)
@@ -136,7 +136,7 @@ func listEntriesQuery(f EntryFilter) (string, []any) {
 // GetEntry returns the entry with the given ID, or ErrNotFound.
 func (s *Store) GetEntry(ctx context.Context, id int64) (*Entry, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, feed_id, guid, title, link, author, published_at, content_html, is_read
+		`SELECT id, feed_id, guid, title, link, author, published_at, content_html, is_read, starred
 		 FROM entries WHERE id = ?`, id)
 	e, err := scanEntry(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -172,13 +172,30 @@ func (s *Store) MarkRead(ctx context.Context, ids []int64, read bool) error {
 	return nil
 }
 
+// SetStarred stars or unstars an entry. Unknown IDs are skipped
+// without error (the UI may race with deletions), like MarkRead.
+func (s *Store) SetStarred(ctx context.Context, id int64, starred bool) error {
+	var v int
+	if starred {
+		v = 1
+	}
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE entries SET starred = ? WHERE id = ?`, v, id)
+	if err != nil {
+		return fmt.Errorf("store: set starred: %w", err)
+	}
+	return nil
+}
+
 // PruneEntries deletes entries published before the cutoff and
 // returns how many rows went away. It is how the retention window
 // bounds storage growth. Undated entries (published_at 0) are kept:
-// their age is unknown, so deleting them would be a guess.
+// their age is unknown, so deleting them would be a guess. Starred
+// entries are kept too — the reader flagged them as worth having.
 func (s *Store) PruneEntries(ctx context.Context, publishedBefore time.Time) (int64, error) {
 	res, err := s.db.ExecContext(ctx,
-		`DELETE FROM entries WHERE published_at > 0 AND published_at < ?`, toUnix(publishedBefore))
+		`DELETE FROM entries WHERE starred = 0 AND published_at > 0 AND published_at < ?`,
+		toUnix(publishedBefore))
 	if err != nil {
 		return 0, fmt.Errorf("store: prune entries: %w", err)
 	}
@@ -219,13 +236,15 @@ func scanEntry(row interface{ Scan(...any) error }) (*Entry, error) {
 		e         Entry
 		published int64
 		read      int64
+		starred   int64
 	)
 	err := row.Scan(&e.ID, &e.FeedID, &e.GUID, &e.Title, &e.Link, &e.Author,
-		&published, &e.ContentHTML, &read)
+		&published, &e.ContentHTML, &read, &starred)
 	if err != nil {
 		return nil, err
 	}
 	e.PublishedAt = fromUnix(published)
 	e.IsRead = read != 0
+	e.Starred = starred != 0
 	return &e, nil
 }
