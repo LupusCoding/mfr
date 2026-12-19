@@ -60,6 +60,10 @@ article stars it, marks it unread again, or opens the original with
 ↗ — links inside the article open in your default browser too, never
 inside the app. Only `http`/`https` links are handed to the browser.
 
+Known limitation: if the browser is already running and minimized,
+it may open the link without restoring its window. That focus
+decision belongs to the browser and window manager, not MFR.
+
 ## Keyboard shortcuts
 
 | Key | Action |
