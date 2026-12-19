@@ -16,7 +16,7 @@ the binary.
 | Scope v1 | Core reading loop: add/list/remove feeds, sync, mark read/unread, browse & read articles, OPML import/export |
 | Module path | `github.com/lupuscoding/mfr` |
 | Quality gates | AGENTS.md: SOLID + clean code, ≥ 70% coverage over `./internal/...`, only valuable tests |
-| Theming | Light/dark, default = system (`prefers-color-scheme`), header toggle cycles system → light → dark, persisted in localStorage |
+| Theming | Light/dark, default = system (`prefers-color-scheme`), header toggle cycles system → light → dark, persisted in `config.json` via the bridge (the webview's opaque origin makes `localStorage` unusable) |
 | i18n | English default; all UI strings in `web/i18n.js` behind `t()`; tool UI only, feed contents never translated |
 
 ### Rejected alternatives
@@ -56,11 +56,22 @@ mfr/
 ## Data model
 
 ```sql
-feeds   (id, url UNIQUE, title, site_url, last_fetched_at, last_error)
+feeds   (id, url, name, filter, title, site_url, last_fetched_at,
+         last_error, watermark, UNIQUE(url, name, filter))
 entries (id, feed_id, guid, title, link, author, published_at,
-         content_html, is_read, UNIQUE(feed_id, guid))
+         content_html, is_read, starred, UNIQUE(feed_id, guid))
 ```
 
+- **`url` is not unique by itself — `(url, name, filter)` is.** The
+  same feed URL can be subscribed multiple times under different
+  names/filters; each subscription is its own row and is fetched
+  separately. Only an exact duplicate is rejected.
+- `name` is the user-set display name; `title` is what the feed
+  itself reports, refreshed on every sync. The UI shows `name` when
+  set, otherwise falls back to `title`.
+- `filter` is include-only and applied when entries are stored: keep
+  an entry when its title contains the filter text (case-insensitive
+  substring). An empty filter keeps everything.
 - Unread counts derived: `SELECT feed_id, COUNT(*) ... WHERE is_read = 0`.
 - `guid` falls back to link, then to a hash of title+date when missing.
 - `feeds.last_error` holds fetch failures so one broken feed never blocks others.
@@ -73,7 +84,9 @@ name plus arguments and return Promises resolving to JSON:
 - `listFeeds()` — feeds + unread counts
 - `listEntries(filter)` — filter: feedID, unreadOnly, limit, offset
 - `getEntry(id)` — full sanitized content
-- `addFeed(url)` / `removeFeed(id)`
+- `addFeed(url, name, filter)` / `removeFeed(id)`
+- `updateFeed(id, name, filter)` — pencil-modal save; URL is not
+  changeable here (watermark and read state belong to the subscription)
 - `markRead(ids, bool)`
 - `syncNow()` — kicks off async sync, returns immediately
 - `exportOPML()` / `importOPML(xml)`
@@ -84,15 +97,20 @@ never blocks on network I/O.
 
 ## UI (single page, three panes)
 
-- **Sidebar**: feeds with unread counts, add-feed input, per-feed error
-  indicator; a pencil opens the feed modal (custom name, content filter)
+- **Sidebar**: feeds with unread counts, an "Add feed" button, per-feed
+  error indicator; a pencil opens the feed modal for an existing feed
+- **Feed modal** (shared by add and edit): url (required, URL input),
+  name (optional display name), filter (optional title substring),
+  Save + Cancel. Add mode: all three fields editable. Edit mode: URL
+  is shown but locked, name and filter editable. Empty name falls
+  back to the feed-provided title
 - **List pane**: entries (title · feed · date), unread marked with a
   dot and bold text, read entries dimmed
 - **Reader**: sanitized article HTML, auto-mark-read on open
 - **Settings**: gear in the header opens a modal with the sync interval,
   the retention window, and OPML import/export
 - **Header**: last-synced indicator, theme toggle, manual sync
-- **Keyboard**: `j/k` navigate, `m` toggle read, `r` refresh
+- **Keyboard**: `j/k` navigate, `m` toggle read, `s` star, `r` refresh
 
 All feed-provided HTML is sanitized in Go with bluemonday before it reaches
 the DOM.
@@ -101,8 +119,9 @@ the DOM.
 
 - Default follows the system via the `prefers-color-scheme` media query.
 - A header toggle button cycles **system → light → dark** (icon shows the
-  active mode); the choice persists in `localStorage` and is restored on
-  start. A settings screen is not needed for v1.
+  active mode); the choice persists in `config.json` via the `setTheme`
+  bridge call and is restored on start (never `localStorage`: the webview
+  serves the page from an opaque origin where storage throws).
 - Implementation: CSS custom properties for the palette;
   `data-theme="light|dark"` on `<html>` overrides the media query, while
   unset means "follow system".
@@ -150,11 +169,17 @@ the DOM.
    syncs notify the UI like manual syncs ✅
 8. **Settings menu** — sync interval + retention window + OPML
    import/export in a modal; changes apply without restart ✅
-9. **Feed editing** — custom feed names that survive sync, per-feed
-   content filter
+9. **Feed editing** — "Add feed" button opens the feed modal (url,
+   name, filter, Save/Cancel); pencil reopens it for an existing feed
+   with the URL locked; custom name is the display name (falls back
+   to the feed title) and survives sync; per-feed filter stores only
+   entries whose title contains the filter text (case-insensitive
+   substring, empty = keep all); subscriptions unique on
+   (url, name, filter) so one URL can be added repeatedly
 10. **Retention & filtering** — ~~drop entries older than N days~~
     (done in 8: prune + skip on fetch), store only entries matching
-    a feed's filter; unfiltered feeds keep everything in the window
+    a feed's filter (semantics decided in 9, applied at store time);
+    unfiltered feeds keep everything in the window
 11. **Stars & mark-unread** — star button (star replaces the unread
     dot and survives read state, starred entries exempt from pruning),
     visible mark-unread button, `s` keybinding ✅
