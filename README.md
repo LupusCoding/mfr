@@ -27,7 +27,8 @@ the gear button in the header — changes apply immediately, no restart:
 - `syncIntervalMinutes` — background sync interval (default 15).
 - `retentionDays` — entries older than this are deleted on every
   sync and never stored in the first place (default 30, max 90).
-  Entries without a publication date are always kept.
+  Entries without a publication date and starred entries are always
+  kept.
 
 Editing the file by hand works too: omitted or non-positive values
 fall back to the defaults, and unknown keys are reported on startup
@@ -40,6 +41,7 @@ on startup, e.g. `mfr: background sync every 15m0s, entries kept 30 days`.
 |---|---|
 | `j` / `k` | Next / previous entry — opens it and marks it read |
 | `m` | Toggle read / unread of the open entry |
+| `s` | Star / unstar the open entry |
 | `r` | Sync now |
 | `Esc` | Close a dialog |
 

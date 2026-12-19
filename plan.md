@@ -147,7 +147,7 @@ the DOM.
 6. **Polish** — keyboard shortcuts, scheduling config; make read vs
    unread entries clearly distinguishable; theme contrast tweaks ✅
 7. **Sync visibility** — last-synced indicator; startup and ticker
-   syncs notify the UI like manual syncs
+   syncs notify the UI like manual syncs ✅
 8. **Settings menu** — sync interval + retention window + OPML
    import/export in a modal; changes apply without restart ✅
 9. **Feed editing** — custom feed names that survive sync, per-feed
@@ -155,6 +155,11 @@ the DOM.
 10. **Retention & filtering** — ~~drop entries older than N days~~
     (done in 8: prune + skip on fetch), store only entries matching
     a feed's filter; unfiltered feeds keep everything in the window
+11. **Stars & mark-unread** — star button (star replaces the unread
+    dot and survives read state, starred entries exempt from pruning),
+    visible mark-unread button, `s` keybinding ✅
+12. **Link-out** — per-article button opening it in the default
+    browser via an `openExternal` bridge (http/https only)
 
 ## Quality gates (from AGENTS.md)
 
@@ -169,4 +174,4 @@ the DOM.
 ## Deferred (post-v1)
 
 JSON Feed support, full-text search, full-text fetch (readability-style),
-stars/folders.
+folders.
