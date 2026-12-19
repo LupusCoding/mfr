@@ -137,7 +137,7 @@ func TestDispatch_ListFeeds_MergesUnreadCounts(t *testing.T) {
 		},
 		counts: map[int64]int{2: 5},
 	}
-	a := api.New(context.Background(), repo, nil, nil, nil)
+	a := api.New(context.Background(), repo, nil, nil, nil, nil)
 
 	res, err := dispatch(t, a, "listFeeds")
 	require.NoError(t, err)
@@ -151,7 +151,7 @@ func TestDispatch_ListFeeds_MergesUnreadCounts(t *testing.T) {
 
 func TestDispatch_ListFeeds_RepositoryError_Propagates(t *testing.T) {
 	want := errors.New("db down")
-	a := api.New(context.Background(), &fakeRepo{listErr: want}, nil, nil, nil)
+	a := api.New(context.Background(), &fakeRepo{listErr: want}, nil, nil, nil, nil)
 
 	_, err := dispatch(t, a, "listFeeds")
 
@@ -172,7 +172,7 @@ func TestDispatch_ListEntries_PassesFilterAndShapesJSON(t *testing.T) {
 			Starred:     true,
 		}},
 	}
-	a := api.New(context.Background(), repo, nil, nil, nil)
+	a := api.New(context.Background(), repo, nil, nil, nil, nil)
 
 	res, err := dispatch(t, a, "listEntries", map[string]any{
 		"feedId": 1, "unreadOnly": true, "limit": 20, "offset": 5,
@@ -190,7 +190,7 @@ func TestSyncStatus_ReflectsLastReportedSync(t *testing.T) {
 	notified := make(chan string, 1)
 	a := api.New(context.Background(), &fakeRepo{}, &stubSyncer{}, nil, func(event, _ string) {
 		notified <- event
-	})
+	}, nil)
 
 	// Never synced: no timestamp yet.
 	res, err := dispatch(t, a, "syncStatus")
@@ -211,7 +211,7 @@ func TestSyncStatus_ReflectsLastReportedSync(t *testing.T) {
 }
 
 func TestDispatch_UnknownMethod_Errors(t *testing.T) {
-	a := api.New(context.Background(), &fakeRepo{}, nil, nil, nil)
+	a := api.New(context.Background(), &fakeRepo{}, nil, nil, nil, nil)
 
 	_, err := dispatch(t, a, "frobnicate")
 
@@ -219,7 +219,7 @@ func TestDispatch_UnknownMethod_Errors(t *testing.T) {
 }
 
 func TestDispatch_MissingArgument_Errors(t *testing.T) {
-	a := api.New(context.Background(), &fakeRepo{}, nil, nil, nil)
+	a := api.New(context.Background(), &fakeRepo{}, nil, nil, nil, nil)
 
 	_, err := dispatch(t, a, "getEntry")
 
@@ -238,7 +238,7 @@ func TestDispatch_GetEntry_SanitizesHTML(t *testing.T) {
 				`<img src="https://ok.example/p.png">`,
 		},
 	}
-	a := api.New(context.Background(), repo, nil, nil, nil)
+	a := api.New(context.Background(), repo, nil, nil, nil, nil)
 
 	res, err := dispatch(t, a, "getEntry", int64(3))
 	require.NoError(t, err)
@@ -261,7 +261,7 @@ func TestDispatch_GetEntry_SanitizesHTML(t *testing.T) {
 
 func TestDispatch_GetEntry_RepositoryError_Propagates(t *testing.T) {
 	want := store.ErrNotFound
-	a := api.New(context.Background(), &fakeRepo{entryErr: want}, nil, nil, nil)
+	a := api.New(context.Background(), &fakeRepo{entryErr: want}, nil, nil, nil, nil)
 
 	_, err := dispatch(t, a, "getEntry", int64(99))
 
@@ -270,7 +270,7 @@ func TestDispatch_GetEntry_RepositoryError_Propagates(t *testing.T) {
 
 func TestDispatch_AddFeed_PassesSettings(t *testing.T) {
 	repo := &fakeRepo{}
-	a := api.New(context.Background(), repo, nil, nil, nil)
+	a := api.New(context.Background(), repo, nil, nil, nil, nil)
 
 	res, err := dispatch(t, a, "addFeed", "https://new.example/feed", "Go blog", "golang")
 	require.NoError(t, err)
@@ -286,7 +286,7 @@ func TestDispatch_AddFeed_PassesSettings(t *testing.T) {
 // survive wrapping through the API.
 func TestDispatch_AddFeed_Duplicate_ErrorMessageRecognizableByUI(t *testing.T) {
 	repo := &fakeRepo{exists: map[string]bool{"https://dup.example/feed": true}}
-	a := api.New(context.Background(), repo, nil, nil, nil)
+	a := api.New(context.Background(), repo, nil, nil, nil, nil)
 
 	_, err := dispatch(t, a, "addFeed", "https://dup.example/feed", "", "")
 
@@ -297,7 +297,7 @@ func TestDispatch_AddFeed_Duplicate_ErrorMessageRecognizableByUI(t *testing.T) {
 
 func TestDispatch_UpdateFeed_PassesIDNameFilter(t *testing.T) {
 	repo := &fakeRepo{}
-	a := api.New(context.Background(), repo, nil, nil, nil)
+	a := api.New(context.Background(), repo, nil, nil, nil, nil)
 
 	res, err := dispatch(t, a, "updateFeed", int64(7), "Renamed", "golang")
 	require.NoError(t, err)
@@ -309,7 +309,7 @@ func TestDispatch_UpdateFeed_PassesIDNameFilter(t *testing.T) {
 
 func TestDispatch_UpdateFeed_StoreError_Propagates(t *testing.T) {
 	want := store.ErrFeedExists
-	a := api.New(context.Background(), &fakeRepo{updateErr: want}, nil, nil, nil)
+	a := api.New(context.Background(), &fakeRepo{updateErr: want}, nil, nil, nil, nil)
 
 	_, err := dispatch(t, a, "updateFeed", int64(7), "x", "")
 
@@ -318,7 +318,7 @@ func TestDispatch_UpdateFeed_StoreError_Propagates(t *testing.T) {
 
 func TestDispatch_RemoveFeed_PassesID(t *testing.T) {
 	repo := &fakeRepo{}
-	a := api.New(context.Background(), repo, nil, nil, nil)
+	a := api.New(context.Background(), repo, nil, nil, nil, nil)
 
 	res, err := dispatch(t, a, "removeFeed", int64(9))
 	require.NoError(t, err)
@@ -338,7 +338,7 @@ func TestDispatch_MarkRead_PassesIDsAndFlag(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &fakeRepo{}
-			a := api.New(context.Background(), repo, nil, nil, nil)
+			a := api.New(context.Background(), repo, nil, nil, nil, nil)
 
 			_, err := dispatch(t, a, "markRead", tt.ids, tt.read)
 			require.NoError(t, err)
@@ -360,7 +360,7 @@ func TestDispatch_StarEntry_PassesIDAndFlag(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &fakeRepo{}
-			a := api.New(context.Background(), repo, nil, nil, nil)
+			a := api.New(context.Background(), repo, nil, nil, nil, nil)
 
 			res, err := dispatch(t, a, "starEntry", tt.id, tt.starred)
 			require.NoError(t, err)
@@ -372,16 +372,91 @@ func TestDispatch_StarEntry_PassesIDAndFlag(t *testing.T) {
 }
 
 func TestDispatch_StarEntry_MissingArgument_Errors(t *testing.T) {
-	a := api.New(context.Background(), &fakeRepo{}, nil, nil, nil)
+	a := api.New(context.Background(), &fakeRepo{}, nil, nil, nil, nil)
 
 	_, err := dispatch(t, a, "starEntry", int64(7))
 
 	require.ErrorContains(t, err, "missing argument")
 }
 
+// fakeOpener records the URLs it is asked to open.
+type fakeOpener struct {
+	urls []string
+	err  error
+}
+
+func (f *fakeOpener) open(url string) error {
+	f.urls = append(f.urls, url)
+	return f.err
+}
+
+func TestDispatch_OpenExternal_PassesHTTPURLToOpener(t *testing.T) {
+	tests := []string{
+		"https://example.com/article?x=1",
+		"http://example.com/",
+	}
+	for _, link := range tests {
+		t.Run(link, func(t *testing.T) {
+			opener := &fakeOpener{}
+			a := api.New(context.Background(), &fakeRepo{}, nil, nil, nil, opener.open)
+
+			res, err := dispatch(t, a, "openExternal", link)
+
+			require.NoError(t, err)
+			assert.Nil(t, res)
+			assert.Equal(t, []string{link}, opener.urls, "the opener receives the URL untouched")
+		})
+	}
+}
+
+// Feed content is untrusted: a javascript: link would execute code
+// in the window and file: would read local files, so only http(s)
+// with a host may reach the opener.
+func TestDispatch_OpenExternal_RejectsNonHTTPURL(t *testing.T) {
+	tests := []struct {
+		name string
+		link string
+	}{
+		{"javascript scheme", "javascript:alert(1)"},
+		{"file scheme", "file:///etc/passwd"},
+		{"data scheme", "data:text/html,<script>x</script>"},
+		{"relative url", "/article/1"},
+		{"missing host", "https:"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opener := &fakeOpener{}
+			a := api.New(context.Background(), &fakeRepo{}, nil, nil, nil, opener.open)
+
+			_, err := dispatch(t, a, "openExternal", tt.link)
+
+			require.Error(t, err)
+			assert.Empty(t, opener.urls, "rejected URLs never reach the opener")
+		})
+	}
+}
+
+func TestDispatch_OpenExternal_OpenerErrorPropagates(t *testing.T) {
+	want := errors.New("xdg-open failed")
+	opener := &fakeOpener{err: want}
+	a := api.New(context.Background(), &fakeRepo{}, nil, nil, nil, opener.open)
+
+	_, err := dispatch(t, a, "openExternal", "https://example.com/")
+
+	require.ErrorIs(t, err, want)
+}
+
+func TestDispatch_OpenExternal_NoOpener_Errors(t *testing.T) {
+	a := api.New(context.Background(), &fakeRepo{}, nil, nil, nil, nil)
+
+	_, err := dispatch(t, a, "openExternal", "https://example.com/")
+
+	require.ErrorContains(t, err, "no opener")
+}
+
 func TestDispatch_ImportOPML_AddsNewAndSkipsExisting(t *testing.T) {
 	repo := &fakeRepo{exists: map[string]bool{"https://old.example/rss.xml": true}}
-	a := api.New(context.Background(), repo, nil, nil, nil)
+	a := api.New(context.Background(), repo, nil, nil, nil, nil)
 	doc := `<opml version="2.0"><body>
 		<outline text="Old" xmlUrl="https://old.example/rss.xml"/>
 		<outline text="New" xmlUrl="https://new.example/feed" htmlUrl="https://new.example"/>
@@ -399,7 +474,7 @@ func TestDispatch_ImportOPML_AddsNewAndSkipsExisting(t *testing.T) {
 }
 
 func TestDispatch_ImportOPML_Malformed_Errors(t *testing.T) {
-	a := api.New(context.Background(), &fakeRepo{}, nil, nil, nil)
+	a := api.New(context.Background(), &fakeRepo{}, nil, nil, nil, nil)
 
 	_, err := dispatch(t, a, "importOPML", `<opml><body><outline`)
 
@@ -408,7 +483,7 @@ func TestDispatch_ImportOPML_Malformed_Errors(t *testing.T) {
 
 func TestDispatch_ImportOPML_StoreError_Propagates(t *testing.T) {
 	want := errors.New("db down")
-	a := api.New(context.Background(), &fakeRepo{addErr: want}, nil, nil, nil)
+	a := api.New(context.Background(), &fakeRepo{addErr: want}, nil, nil, nil, nil)
 	doc := `<opml version="2.0"><body><outline text="X" xmlUrl="https://x.example/feed"/></body></opml>`
 
 	_, err := dispatch(t, a, "importOPML", doc)
@@ -421,7 +496,7 @@ func TestDispatch_ExportOPML_SerializesFeeds(t *testing.T) {
 		{ID: 1, URL: "https://a.example/feed", Title: "A", SiteURL: "https://a.example"},
 		{ID: 2, URL: "https://b.example/feed", Title: "B"},
 	}}
-	a := api.New(context.Background(), repo, nil, nil, nil)
+	a := api.New(context.Background(), repo, nil, nil, nil, nil)
 
 	res, err := dispatch(t, a, "exportOPML")
 	require.NoError(t, err)
@@ -438,7 +513,7 @@ func TestDispatch_ExportOPML_SerializesFeeds(t *testing.T) {
 
 func TestDispatch_ExportOPML_RepositoryError_Propagates(t *testing.T) {
 	want := errors.New("db down")
-	a := api.New(context.Background(), &fakeRepo{listErr: want}, nil, nil, nil)
+	a := api.New(context.Background(), &fakeRepo{listErr: want}, nil, nil, nil, nil)
 
 	_, err := dispatch(t, a, "exportOPML")
 
@@ -467,7 +542,7 @@ func TestSyncNow_RunsInBackgroundAndNotifies(t *testing.T) {
 	syncer := &blockingSyncer{started: make(chan struct{}), release: make(chan struct{})}
 	a := api.New(context.Background(), &fakeRepo{}, syncer, nil, func(event, data string) {
 		notified <- event + "|" + data
-	})
+	}, nil)
 
 	res, err := dispatch(t, a, "syncNow")
 	require.NoError(t, err)
@@ -494,7 +569,7 @@ func TestSyncNow_ReportsSyncError(t *testing.T) {
 	notified := make(chan string, 1)
 	a := api.New(context.Background(), &fakeRepo{}, &stubSyncer{err: errors.New("boom")}, nil, func(event, data string) {
 		notified <- event + "|" + data
-	})
+	}, nil)
 
 	_, err := dispatch(t, a, "syncNow")
 	require.NoError(t, err)
@@ -533,7 +608,7 @@ func (f *fakeSettings) Wake() <-chan struct{} { return f.wake }
 
 func TestSettingsGet_ReturnsEffectiveValues(t *testing.T) {
 	st := &fakeSettings{cfg: config.Config{SyncIntervalMinutes: 5, RetentionDays: 60, Theme: "dark"}}
-	a := api.New(context.Background(), &fakeRepo{}, nil, st, nil)
+	a := api.New(context.Background(), &fakeRepo{}, nil, st, nil, nil)
 
 	res, err := dispatch(t, a, "settingsGet")
 	require.NoError(t, err)
@@ -541,7 +616,7 @@ func TestSettingsGet_ReturnsEffectiveValues(t *testing.T) {
 }
 
 func TestSettingsGet_NoStore_Errors(t *testing.T) {
-	a := api.New(context.Background(), &fakeRepo{}, nil, nil, nil)
+	a := api.New(context.Background(), &fakeRepo{}, nil, nil, nil, nil)
 
 	_, err := dispatch(t, a, "settingsGet")
 	require.Error(t, err)
@@ -549,7 +624,7 @@ func TestSettingsGet_NoStore_Errors(t *testing.T) {
 
 func TestSettingsSave_PersistsAndReturnsCurrentSettings(t *testing.T) {
 	st := &fakeSettings{cfg: config.Config{SyncIntervalMinutes: 15, RetentionDays: 30, Theme: "dark"}}
-	a := api.New(context.Background(), &fakeRepo{}, nil, st, nil)
+	a := api.New(context.Background(), &fakeRepo{}, nil, st, nil, nil)
 
 	res, err := dispatch(t, a, "settingsSave", map[string]any{
 		"syncIntervalMinutes": 5,
@@ -568,7 +643,7 @@ func TestSettingsSave_PersistsAndReturnsCurrentSettings(t *testing.T) {
 func TestSettingsSave_InvalidSettings_ErrorPropagates(t *testing.T) {
 	want := errors.New("retentionDays must be between 1 and 90")
 	st := &fakeSettings{saveErr: want}
-	a := api.New(context.Background(), &fakeRepo{}, nil, st, nil)
+	a := api.New(context.Background(), &fakeRepo{}, nil, st, nil, nil)
 
 	_, err := dispatch(t, a, "settingsSave", map[string]any{
 		"syncIntervalMinutes": 5,
@@ -580,7 +655,7 @@ func TestSettingsSave_InvalidSettings_ErrorPropagates(t *testing.T) {
 
 func TestSettingsSave_MalformedArguments_Error(t *testing.T) {
 	st := &fakeSettings{}
-	a := api.New(context.Background(), &fakeRepo{}, nil, st, nil)
+	a := api.New(context.Background(), &fakeRepo{}, nil, st, nil, nil)
 
 	_, err := dispatch(t, a, "settingsSave", `"not an object"`)
 	require.Error(t, err)
@@ -589,7 +664,7 @@ func TestSettingsSave_MalformedArguments_Error(t *testing.T) {
 
 func TestSetTheme_PersistsThemeAndKeepsOtherSettings(t *testing.T) {
 	st := &fakeSettings{cfg: config.Config{SyncIntervalMinutes: 5, RetentionDays: 60, Theme: "system"}}
-	a := api.New(context.Background(), &fakeRepo{}, nil, st, nil)
+	a := api.New(context.Background(), &fakeRepo{}, nil, st, nil, nil)
 
 	res, err := dispatch(t, a, "setTheme", "dark")
 	require.NoError(t, err)
@@ -603,7 +678,7 @@ func TestSetTheme_PersistsThemeAndKeepsOtherSettings(t *testing.T) {
 func TestSetTheme_SaveError_Propagates(t *testing.T) {
 	want := errors.New(`config: theme must be "system", "light" or "dark", got "neon"`)
 	st := &fakeSettings{saveErr: want}
-	a := api.New(context.Background(), &fakeRepo{}, nil, st, nil)
+	a := api.New(context.Background(), &fakeRepo{}, nil, st, nil, nil)
 
 	_, err := dispatch(t, a, "setTheme", "neon")
 
@@ -612,7 +687,7 @@ func TestSetTheme_SaveError_Propagates(t *testing.T) {
 }
 
 func TestSetTheme_NoStore_Errors(t *testing.T) {
-	a := api.New(context.Background(), &fakeRepo{}, nil, nil, nil)
+	a := api.New(context.Background(), &fakeRepo{}, nil, nil, nil, nil)
 
 	_, err := dispatch(t, a, "setTheme", "dark")
 
@@ -621,7 +696,7 @@ func TestSetTheme_NoStore_Errors(t *testing.T) {
 
 func TestSetTheme_MalformedArgument_Error(t *testing.T) {
 	st := &fakeSettings{}
-	a := api.New(context.Background(), &fakeRepo{}, nil, st, nil)
+	a := api.New(context.Background(), &fakeRepo{}, nil, st, nil, nil)
 
 	_, err := dispatch(t, a, "setTheme", 42)
 

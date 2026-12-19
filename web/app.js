@@ -13,6 +13,7 @@ window.mfr = {
   removeFeed: (id) => rpc('removeFeed', id),
   markRead: (ids, read) => rpc('markRead', ids, read),
   starEntry: (id, starred) => rpc('starEntry', id, starred),
+  openExternal: (url) => rpc('openExternal', url),
   syncNow: () => rpc('syncNow'),
   syncStatus: () => rpc('syncStatus'),
   settingsGet: () => rpc('settingsGet'),
@@ -224,6 +225,9 @@ function updateReaderActions() {
   star.setAttribute('aria-pressed', String(entry.starred));
   const unread = document.getElementById('reader-unread');
   unread.textContent = t(entry.isRead ? 'entries.markUnread' : 'entries.markRead');
+  // No link to open (some feeds omit it) keeps the button inert
+  // instead of failing on click.
+  document.getElementById('reader-open').disabled = !entry.link;
 }
 
 // --- actions -------------------------------------------------------
@@ -339,6 +343,17 @@ async function toggleStar() {
     updateReaderActions();
   } catch (err) {
     toast('toast.starFailed');
+  }
+}
+
+// openExternal hands a URL to the default browser through Go, which
+// validates the scheme — feed content never reaches the OS unchecked.
+async function openExternal(url) {
+  if (!url) return;
+  try {
+    await window.mfr.openExternal(url);
+  } catch (err) {
+    toast('toast.openFailed');
   }
 }
 
@@ -551,6 +566,9 @@ function init() {
 
   document.getElementById('reader-star').addEventListener('click', toggleStar);
   document.getElementById('reader-unread').addEventListener('click', toggleRead);
+  document.getElementById('reader-open').addEventListener('click', () => {
+    openExternal(state.currentEntry ? state.currentEntry.link : '');
+  });
 
   document.getElementById('settings-import').addEventListener('click', () => {
     document.getElementById('import-file').click();
@@ -605,17 +623,13 @@ function init() {
   });
 
   // Links inside articles would navigate the whole window away from
-  // the app; open them externally instead (best effort — the webview
-  // has no popup handler).
+  // the app; open them externally instead, through the same
+  // scheme-validating bridge call as the reader's open button.
   document.getElementById('reader-body').addEventListener('click', (event) => {
     const link = event.target.closest('a[href]');
     if (!link) return;
     event.preventDefault();
-    try {
-      window.open(link.href, '_blank');
-    } catch (err) {
-      // link stays inert rather than replacing the app
-    }
+    openExternal(link.href);
   });
 
   setInterval(renderLastSynced, 30000); // keep "x min ago" fresh

@@ -54,7 +54,7 @@ func main() {
 		w.Dispatch(func() {
 			w.Eval(fmt.Sprintf("window.__mfr_emit(%q, %s)", event, data))
 		})
-	})
+	}, openURL)
 	if err := w.Bind("mfr", bridge.Dispatch); err != nil {
 		log.Fatal(err)
 	}

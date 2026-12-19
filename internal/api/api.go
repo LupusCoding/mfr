@@ -52,7 +52,10 @@ type API struct {
 	syncer   syncer
 	settings settingsStore
 	notify   func(event, data string)
-	sanitize *bluemonday.Policy
+	// openExternal asks the platform to open a URL in the default
+	// browser. nil when the process has no opener.
+	openExternal func(url string) error
+	sanitize     *bluemonday.Policy
 
 	// mu guards lastSynced, which sync notifications write from any
 	// goroutine and syncStatus reads.
@@ -63,15 +66,17 @@ type API struct {
 // New creates the bridge. notify pushes an event with a JSON payload
 // to the UI and must be safe to call from any goroutine. syncer and
 // settings may be nil when the process has no scheduler or no
-// writable settings.
-func New(ctx context.Context, repo repository, syncer syncer, settings settingsStore, notify func(event, data string)) *API {
+// writable settings; openExternal may be nil when the platform has
+// no opener, in which case openExternal bridge calls fail.
+func New(ctx context.Context, repo repository, syncer syncer, settings settingsStore, notify func(event, data string), openExternal func(url string) error) *API {
 	return &API{
-		ctx:      ctx,
-		repo:     repo,
-		syncer:   syncer,
-		settings: settings,
-		notify:   notify,
-		sanitize: bluemonday.UGCPolicy(),
+		ctx:          ctx,
+		repo:         repo,
+		syncer:       syncer,
+		settings:     settings,
+		notify:       notify,
+		openExternal: openExternal,
+		sanitize:     bluemonday.UGCPolicy(),
 	}
 }
 
@@ -145,6 +150,12 @@ func (a *API) Dispatch(method string, args ...json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return a.starEntry(id, starred)
+	case "openExternal":
+		var link string
+		if err := decodeArg(args, 0, &link); err != nil {
+			return nil, err
+		}
+		return a.openExternalURL(link)
 	case "syncNow":
 		return a.syncNow()
 	case "settingsGet":

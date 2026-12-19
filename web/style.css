@@ -105,6 +105,15 @@ body {
   color: var(--accent-fg);
 }
 
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.btn:disabled:hover {
+  background: var(--panel);
+}
+
 /* --- panes --- */
 
 .panes {
