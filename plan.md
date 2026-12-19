@@ -186,8 +186,10 @@ the DOM.
 11. **Stars & mark-unread** — star button (star replaces the unread
     dot and survives read state, starred entries exempt from pruning),
     visible mark-unread button, `s` keybinding ✅
-12. **Link-out** — per-article button opening it in the default
-    browser via an `openExternal` bridge (http/https only)
+12. **Link-out** — per-article ↗ button opening it in the default
+    browser via an `openExternal` bridge (http/https only, validated
+    in Go since feed content is untrusted); in-article links route
+    through the same bridge instead of `window.open` ✅
 
 ## Quality gates (from AGENTS.md)
 

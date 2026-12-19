@@ -53,6 +53,13 @@ The same URL can be subscribed several times with different names or
 filters — each subscription has its own entries and read state. Only
 an exact duplicate is rejected.
 
+## Reading
+
+Clicking an entry opens it in the reader pane. The toolbar above the
+article stars it, marks it unread again, or opens the original with
+↗ — links inside the article open in your default browser too, never
+inside the app. Only `http`/`https` links are handed to the browser.
+
 ## Keyboard shortcuts
 
 | Key | Action |
