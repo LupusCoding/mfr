@@ -28,7 +28,11 @@ func (a *API) importOPML(text string) (any, error) {
 	}
 	out := importOPMLResponse{}
 	for _, sub := range subs {
-		_, err := a.repo.AddFeed(a.ctx, sub.XMLURL, sub.Title, sub.HTMLURL)
+		_, err := a.repo.AddFeed(a.ctx, store.FeedDraft{
+			URL:     sub.XMLURL,
+			Title:   sub.Title,
+			SiteURL: sub.HTMLURL,
+		})
 		switch {
 		case err == nil:
 			out.Added++

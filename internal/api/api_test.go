@@ -28,16 +28,22 @@ type fakeRepo struct {
 	addErr         error
 	listEntriesErr error
 
-	addedURL   string
-	addedTitle string
-	addedSite  string
-	deletedID  int64
-	gotFilter  store.EntryFilter
-	markedIDs  []int64
-	markedRead bool
-	starredID  int64
-	starred    bool
-	exists     map[string]bool // URLs whose AddFeed fails with ErrFeedExists
+	addedURL      string
+	addedTitle    string
+	addedSite     string
+	addedName     string
+	addedFilter   string
+	updatedID     int64
+	updatedName   string
+	updatedFilter string
+	updateErr     error
+	deletedID     int64
+	gotFilter     store.EntryFilter
+	markedIDs     []int64
+	markedRead    bool
+	starredID     int64
+	starred       bool
+	exists        map[string]bool // URLs whose AddFeed fails with ErrFeedExists
 }
 
 func (f *fakeRepo) ListFeeds(context.Context) ([]store.Feed, error) {
@@ -48,15 +54,24 @@ func (f *fakeRepo) UnreadCounts(context.Context) (map[int64]int, error) {
 	return f.counts, f.countsErr
 }
 
-func (f *fakeRepo) AddFeed(_ context.Context, url, title, siteURL string) (*store.Feed, error) {
-	f.addedURL, f.addedTitle, f.addedSite = url, title, siteURL
+func (f *fakeRepo) AddFeed(_ context.Context, d store.FeedDraft) (*store.Feed, error) {
+	f.addedURL, f.addedTitle, f.addedSite = d.URL, d.Title, d.SiteURL
+	f.addedName, f.addedFilter = d.Name, d.Filter
 	if f.addErr != nil {
 		return nil, f.addErr
 	}
-	if f.exists[url] {
+	if f.exists[d.URL] {
 		return nil, store.ErrFeedExists
 	}
-	return &store.Feed{ID: 42, URL: url, Title: title, SiteURL: siteURL}, nil
+	return &store.Feed{
+		ID: 42, URL: d.URL, Title: d.Title, SiteURL: d.SiteURL,
+		Name: d.Name, Filter: d.Filter,
+	}, nil
+}
+
+func (f *fakeRepo) UpdateFeed(_ context.Context, id int64, name, filter string) error {
+	f.updatedID, f.updatedName, f.updatedFilter = id, name, filter
+	return f.updateErr
 }
 
 func (f *fakeRepo) DeleteFeed(_ context.Context, id int64) error {
@@ -109,7 +124,10 @@ func mustJSON(t *testing.T, v any) string {
 func TestDispatch_ListFeeds_MergesUnreadCounts(t *testing.T) {
 	repo := &fakeRepo{
 		feeds: []store.Feed{
-			{ID: 1, URL: "https://a.example/feed", Title: "A", SiteURL: "https://a.example"},
+			{
+				ID: 1, URL: "https://a.example/feed", Title: "A",
+				SiteURL: "https://a.example", Name: "Custom", Filter: "go",
+			},
 			{
 				ID:            2,
 				URL:           "https://b.example/feed",
@@ -125,7 +143,7 @@ func TestDispatch_ListFeeds_MergesUnreadCounts(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{
 		"feeds": [
-			{"id": 1, "url": "https://a.example/feed", "title": "A", "siteUrl": "https://a.example", "unread": 0},
+			{"id": 1, "url": "https://a.example/feed", "name": "Custom", "filter": "go", "title": "A", "siteUrl": "https://a.example", "unread": 0},
 			{"id": 2, "url": "https://b.example/feed", "title": "", "lastFetchedAt": "2024-05-01T12:00:00Z", "lastError": "503 Service Unavailable", "unread": 5}
 		]
 	}`, mustJSON(t, res))
@@ -250,14 +268,52 @@ func TestDispatch_GetEntry_RepositoryError_Propagates(t *testing.T) {
 	require.ErrorIs(t, err, want)
 }
 
-func TestDispatch_AddFeed_PassesURL(t *testing.T) {
+func TestDispatch_AddFeed_PassesSettings(t *testing.T) {
 	repo := &fakeRepo{}
 	a := api.New(context.Background(), repo, nil, nil, nil)
 
-	res, err := dispatch(t, a, "addFeed", "https://new.example/feed")
+	res, err := dispatch(t, a, "addFeed", "https://new.example/feed", "Go blog", "golang")
 	require.NoError(t, err)
 	assert.Equal(t, "https://new.example/feed", repo.addedURL)
-	assert.JSONEq(t, `{"feed": {"id": 42, "url": "https://new.example/feed", "title": "", "unread": 0}}`, mustJSON(t, res))
+	assert.Equal(t, "Go blog", repo.addedName)
+	assert.Equal(t, "golang", repo.addedFilter)
+	assert.JSONEq(t, `{"feed": {"id": 42, "url": "https://new.example/feed",
+		"name": "Go blog", "filter": "golang", "title": "", "unread": 0}}`, mustJSON(t, res))
+}
+
+// The UI explains a duplicate subscription by matching the error
+// message (the bridge delivers errors as text), so the phrase must
+// survive wrapping through the API.
+func TestDispatch_AddFeed_Duplicate_ErrorMessageRecognizableByUI(t *testing.T) {
+	repo := &fakeRepo{exists: map[string]bool{"https://dup.example/feed": true}}
+	a := api.New(context.Background(), repo, nil, nil, nil)
+
+	_, err := dispatch(t, a, "addFeed", "https://dup.example/feed", "", "")
+
+	require.ErrorIs(t, err, store.ErrFeedExists)
+	assert.Contains(t, err.Error(), "feed already exists",
+		"web/app.js matches this phrase to show the duplicate toast")
+}
+
+func TestDispatch_UpdateFeed_PassesIDNameFilter(t *testing.T) {
+	repo := &fakeRepo{}
+	a := api.New(context.Background(), repo, nil, nil, nil)
+
+	res, err := dispatch(t, a, "updateFeed", int64(7), "Renamed", "golang")
+	require.NoError(t, err)
+	assert.Nil(t, res)
+	assert.Equal(t, int64(7), repo.updatedID)
+	assert.Equal(t, "Renamed", repo.updatedName)
+	assert.Equal(t, "golang", repo.updatedFilter)
+}
+
+func TestDispatch_UpdateFeed_StoreError_Propagates(t *testing.T) {
+	want := store.ErrFeedExists
+	a := api.New(context.Background(), &fakeRepo{updateErr: want}, nil, nil, nil)
+
+	_, err := dispatch(t, a, "updateFeed", int64(7), "x", "")
+
+	require.ErrorIs(t, err, want)
 }
 
 func TestDispatch_RemoveFeed_PassesID(t *testing.T) {
@@ -338,6 +394,8 @@ func TestDispatch_ImportOPML_AddsNewAndSkipsExisting(t *testing.T) {
 	assert.Equal(t, "https://new.example/feed", repo.addedURL)
 	assert.Equal(t, "New", repo.addedTitle)
 	assert.Equal(t, "https://new.example", repo.addedSite)
+	assert.Empty(t, repo.addedName, "OPML carries no custom name")
+	assert.Empty(t, repo.addedFilter, "OPML carries no filter")
 }
 
 func TestDispatch_ImportOPML_Malformed_Errors(t *testing.T) {

@@ -30,7 +30,7 @@ func TestSync_UpdatesStoreFromRemote(t *testing.T) {
 	srv := serveFile(t, "rss.xml")
 	s := newTestStore(t)
 
-	feed, err := s.AddFeed(ctx, srv.URL, "", "") // title unknown until first sync
+	feed, err := s.AddFeed(ctx, store.FeedDraft{URL: srv.URL}) // title unknown until first sync
 	require.NoError(t, err)
 
 	require.NoError(t, fetch.NewSyncer(s, fetch.NewClient()).Sync(ctx))
@@ -59,7 +59,7 @@ func TestSync_UndatedEntry_DatedAtPullTime(t *testing.T) {
 	ctx := context.Background()
 	srv := serveFile(t, "rss.xml")
 	s := newTestStore(t)
-	feed, err := s.AddFeed(ctx, srv.URL, "", "")
+	feed, err := s.AddFeed(ctx, store.FeedDraft{URL: srv.URL})
 	require.NoError(t, err)
 
 	before := time.Now()
@@ -91,9 +91,9 @@ func TestSync_BrokenFeed_DoesNotBlockOthers(t *testing.T) {
 	good := serveFile(t, "rss.xml")
 
 	// The broken feed is listed first, so it must not abort the run.
-	brokenFeed, err := s.AddFeed(ctx, broken.URL, "", "")
+	brokenFeed, err := s.AddFeed(ctx, store.FeedDraft{URL: broken.URL})
 	require.NoError(t, err)
-	goodFeed, err := s.AddFeed(ctx, good.URL, "", "")
+	goodFeed, err := s.AddFeed(ctx, store.FeedDraft{URL: good.URL})
 	require.NoError(t, err)
 
 	require.NoError(t, fetch.NewSyncer(s, fetch.NewClient()).Sync(ctx))
@@ -120,7 +120,7 @@ func TestSync_RetentionDropsOldEntriesAndPrunesStore(t *testing.T) {
 	ctx := context.Background()
 	srv := serveFile(t, "rss.xml")
 	s := newTestStore(t)
-	feed, err := s.AddFeed(ctx, srv.URL, "", "")
+	feed, err := s.AddFeed(ctx, store.FeedDraft{URL: srv.URL})
 	require.NoError(t, err)
 
 	// A row from before the retention window must go away on sync.
@@ -152,7 +152,7 @@ func TestSync_RetentionDisabled_StoresOldEntries(t *testing.T) {
 	ctx := context.Background()
 	srv := serveFile(t, "rss.xml")
 	s := newTestStore(t)
-	feed, err := s.AddFeed(ctx, srv.URL, "", "")
+	feed, err := s.AddFeed(ctx, store.FeedDraft{URL: srv.URL})
 	require.NoError(t, err)
 
 	syncer := fetch.NewSyncer(s, fetch.NewClient(), fetch.WithRetention(
@@ -165,6 +165,86 @@ func TestSync_RetentionDisabled_StoresOldEntries(t *testing.T) {
 	assert.Len(t, entries, 3)
 }
 
+// The feed's title filter gates storing: only entries whose title
+// contains the filter text are kept, ignoring case. An empty filter
+// keeps everything.
+func TestSync_TitleFilter_StoresOnlyMatchingEntries(t *testing.T) {
+	tests := []struct {
+		name   string
+		filter string
+		want   []string
+	}{
+		{"empty filter keeps everything", "",
+			[]string{"First article", "Second article", "Third article"}},
+		{"substring matches", "Second", []string{"Second article"}},
+		{"matching ignores case", "SECOND", []string{"Second article"}},
+		{"matches anywhere in the title", "article",
+			[]string{"First article", "Second article", "Third article"}},
+		{"no match stores nothing", "zzz", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			srv := serveFile(t, "rss.xml")
+			s := newTestStore(t)
+			feed, err := s.AddFeed(ctx, store.FeedDraft{URL: srv.URL, Filter: tt.filter})
+			require.NoError(t, err)
+
+			require.NoError(t, fetch.NewSyncer(s, fetch.NewClient()).Sync(ctx))
+
+			entries, err := s.ListEntries(ctx, store.EntryFilter{FeedID: feed.ID})
+			require.NoError(t, err)
+			var titles []string
+			for _, e := range entries {
+				titles = append(titles, e.Title)
+			}
+			assert.ElementsMatch(t, tt.want, titles)
+		})
+	}
+}
+
+// The watermark counts every date the feed reports, even from
+// entries the filter drops: it marks what the feed has published, so
+// clearing a filter later cannot flood the list with the entries it
+// hid (the plan's "newest entry date ever seen").
+func TestSync_TitleFilter_DroppedEntriesStillAdvanceWatermark(t *testing.T) {
+	ctx := context.Background()
+	srv := serveFile(t, "rss.xml")
+	s := newTestStore(t)
+	feed, err := s.AddFeed(ctx, store.FeedDraft{URL: srv.URL, Filter: "zzz"})
+	require.NoError(t, err)
+
+	require.NoError(t, fetch.NewSyncer(s, fetch.NewClient()).Sync(ctx))
+
+	entries, err := s.ListEntries(ctx, store.EntryFilter{FeedID: feed.ID})
+	require.NoError(t, err)
+	assert.Empty(t, entries, "nothing matches the filter")
+
+	got, err := s.GetFeed(ctx, feed.ID)
+	require.NoError(t, err)
+	want := time.Date(2024, 4, 2, 10, 0, 0, 0, time.UTC)
+	assert.True(t, got.Watermark.Equal(want),
+		"watermark moves to the newest date seen, filtered or not")
+}
+
+// The filter applies when entries are stored, never afterwards:
+// adding one does not delete what is already in the database.
+func TestSync_TitleFilter_DoesNotDeleteExistingEntries(t *testing.T) {
+	ctx := context.Background()
+	srv := serveFile(t, "rss.xml")
+	s := newTestStore(t)
+	feed, err := s.AddFeed(ctx, store.FeedDraft{URL: srv.URL})
+	require.NoError(t, err)
+	require.NoError(t, fetch.NewSyncer(s, fetch.NewClient()).Sync(ctx))
+
+	require.NoError(t, s.UpdateFeed(ctx, feed.ID, "", "zzz"))
+	require.NoError(t, fetch.NewSyncer(s, fetch.NewClient()).Sync(ctx))
+
+	entries, err := s.ListEntries(ctx, store.EntryFilter{FeedID: feed.ID})
+	require.NoError(t, err)
+	assert.Len(t, entries, 3, "existing entries survive a new filter")
+}
+
 // The watermark keeps syncs incremental: once a feed's newest entry
 // is known, later syncs store only what is newer. This is what stops
 // a widened retention window from flooding the list with old unread
@@ -174,7 +254,7 @@ func TestSync_Watermark_SkipsEntriesAlreadySeen(t *testing.T) {
 	ctx := context.Background()
 	srv := serveFile(t, "rss.xml")
 	s := newTestStore(t)
-	feed, err := s.AddFeed(ctx, srv.URL, "", "")
+	feed, err := s.AddFeed(ctx, store.FeedDraft{URL: srv.URL})
 	require.NoError(t, err)
 	// The cache already holds the newest entry the feed offers.
 	seen := time.Date(2024, 4, 2, 10, 0, 0, 0, time.UTC)
@@ -199,7 +279,7 @@ func TestSync_Watermark_AdvancesToNewestSeenEntry(t *testing.T) {
 	ctx := context.Background()
 	srv := serveFile(t, "rss.xml")
 	s := newTestStore(t)
-	feed, err := s.AddFeed(ctx, srv.URL, "", "")
+	feed, err := s.AddFeed(ctx, store.FeedDraft{URL: srv.URL})
 	require.NoError(t, err)
 	// Only the first entry has been seen so far.
 	require.NoError(t, s.SetFeedWatermark(ctx, feed.ID,
@@ -229,7 +309,7 @@ func TestSync_Backfill_LoadsOlderEntriesAsRead(t *testing.T) {
 	ctx := context.Background()
 	srv := serveFile(t, "rss.xml")
 	s := newTestStore(t)
-	feed, err := s.AddFeed(ctx, srv.URL, "", "")
+	feed, err := s.AddFeed(ctx, store.FeedDraft{URL: srv.URL})
 	require.NoError(t, err)
 	require.NoError(t, s.SetFeedWatermark(ctx, feed.ID,
 		time.Date(2024, 4, 2, 10, 0, 0, 0, time.UTC)))
@@ -267,7 +347,7 @@ func TestSync_Watermark_IgnoresPullDatedEntries(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	s := newTestStore(t)
-	feed, err := s.AddFeed(ctx, srv.URL, "", "")
+	feed, err := s.AddFeed(ctx, store.FeedDraft{URL: srv.URL})
 	require.NoError(t, err)
 
 	require.NoError(t, fetch.NewSyncer(s, fetch.NewClient()).Sync(ctx))

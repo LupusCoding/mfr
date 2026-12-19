@@ -17,7 +17,13 @@ func TestAddFeed_RoundTrip(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 
-	feed, err := s.AddFeed(ctx, "https://example.com/feed.xml", "Example", "https://example.com")
+	feed, err := s.AddFeed(ctx, store.FeedDraft{
+		URL:     "https://example.com/feed.xml",
+		Title:   "Example",
+		SiteURL: "https://example.com",
+		Name:    "My example",
+		Filter:  "release",
+	})
 	require.NoError(t, err)
 	require.NotZero(t, feed.ID)
 
@@ -27,23 +33,91 @@ func TestAddFeed_RoundTrip(t *testing.T) {
 	assert.Equal(t, "https://example.com/feed.xml", got.URL)
 	assert.Equal(t, "Example", got.Title)
 	assert.Equal(t, "https://example.com", got.SiteURL)
+	assert.Equal(t, "My example", got.Name)
+	assert.Equal(t, "release", got.Filter)
 	assert.True(t, got.LastFetchedAt.IsZero(), "never fetched")
 	assert.Empty(t, got.LastError)
 }
 
-func TestAddFeed_DuplicateURL_ErrFeedExists(t *testing.T) {
+func TestAddFeed_ExactDuplicate_ErrFeedExists(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 
-	_, err := s.AddFeed(ctx, "https://example.com/feed.xml", "First", "")
+	draft := store.FeedDraft{URL: "https://example.com/feed.xml", Name: "News", Filter: "go"}
+	_, err := s.AddFeed(ctx, draft)
 	require.NoError(t, err)
 
-	_, err = s.AddFeed(ctx, "https://example.com/feed.xml", "Second", "")
+	_, err = s.AddFeed(ctx, draft)
 	require.ErrorIs(t, err, store.ErrFeedExists)
 
 	feeds, err := s.ListFeeds(ctx)
 	require.NoError(t, err)
 	assert.Len(t, feeds, 1, "duplicate must not create a second feed")
+}
+
+// The subscription is unique on (url, name, filter), not on the URL:
+// one feed URL may be subscribed repeatedly under different settings.
+func TestAddFeed_SameURLDifferentSettings_Allowed(t *testing.T) {
+	tests := []struct {
+		name  string
+		other store.FeedDraft
+	}{
+		{"different name", store.FeedDraft{URL: "https://example.com/feed.xml", Name: "Second"}},
+		{"different filter", store.FeedDraft{URL: "https://example.com/feed.xml", Filter: "rust"}},
+		{"different name and filter", store.FeedDraft{URL: "https://example.com/feed.xml", Name: "X", Filter: "y"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			s := newTestStore(t)
+			_, err := s.AddFeed(ctx, store.FeedDraft{URL: "https://example.com/feed.xml"})
+			require.NoError(t, err)
+
+			_, err = s.AddFeed(ctx, tt.other)
+			require.NoError(t, err)
+
+			feeds, err := s.ListFeeds(ctx)
+			require.NoError(t, err)
+			assert.Len(t, feeds, 2)
+		})
+	}
+}
+
+func TestUpdateFeed_RoundTrip(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	feed, err := s.AddFeed(ctx, store.FeedDraft{URL: "https://example.com/feed.xml", Title: "Original"})
+	require.NoError(t, err)
+	require.NoError(t, s.UpdateFeedMeta(ctx, feed.ID, "Feed title", "https://example.com"))
+
+	require.NoError(t, s.UpdateFeed(ctx, feed.ID, "Renamed", "golang"))
+
+	got, err := s.GetFeed(ctx, feed.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Renamed", got.Name)
+	assert.Equal(t, "golang", got.Filter)
+	assert.Equal(t, "Feed title", got.Title, "sync-discovered title is untouched")
+	assert.Equal(t, "https://example.com/feed.xml", got.URL, "the URL is not editable")
+}
+
+func TestUpdateFeed_UnknownID_ErrNotFound(t *testing.T) {
+	err := newTestStore(t).UpdateFeed(context.Background(), 999, "x", "y")
+	require.ErrorIs(t, err, store.ErrNotFound)
+}
+
+func TestUpdateFeed_DuplicateSubscription_ErrFeedExists(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	first, err := s.AddFeed(ctx, store.FeedDraft{URL: "https://a.example/feed", Name: "News"})
+	require.NoError(t, err)
+	second, err := s.AddFeed(ctx, store.FeedDraft{URL: "https://a.example/feed", Name: "Other"})
+	require.NoError(t, err)
+	require.NotEqual(t, first.ID, second.ID, "same URL, different name: two subscriptions")
+
+	// Renaming the second to match the first would make the
+	// (url, name, filter) triples identical.
+	err = s.UpdateFeed(ctx, second.ID, "News", "")
+	require.ErrorIs(t, err, store.ErrFeedExists)
 }
 
 func TestGetFeed_UnknownID_NotFound(t *testing.T) {
@@ -58,7 +132,7 @@ func TestListFeeds_ReturnsFeedsInSubscriptionOrder(t *testing.T) {
 	s := newTestStore(t)
 
 	for _, url := range []string{"https://a.example/feed", "https://b.example/feed", "https://c.example/feed"} {
-		_, err := s.AddFeed(ctx, url, "", "")
+		_, err := s.AddFeed(ctx, store.FeedDraft{URL: url})
 		require.NoError(t, err)
 	}
 
@@ -120,7 +194,11 @@ func TestUpdateFeedMeta_OverwritesFields(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 
-	feed, err := s.AddFeed(ctx, "https://example.com/feed.xml", "Old title", "https://old.example")
+	feed, err := s.AddFeed(ctx, store.FeedDraft{
+		URL:     "https://example.com/feed.xml",
+		Title:   "Old title",
+		SiteURL: "https://old.example",
+	})
 	require.NoError(t, err)
 
 	require.NoError(t, s.UpdateFeedMeta(ctx, feed.ID, "New title", "https://new.example"))
@@ -224,6 +302,9 @@ func TestOpen_LegacySchema_BackfillsWatermarkFromCache(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, got.Watermark.Equal(newest),
 		"watermark backfilled from the newest cached entry, got %v", got.Watermark)
+	assert.Equal(t, "https://legacy.example/feed", got.URL, "row copied by the rebuild")
+	assert.Empty(t, got.Name, "rebuild adds the name column")
+	assert.Empty(t, got.Filter, "rebuild adds the filter column")
 
 	// The entries table also predates the starred column; reading it
 	// back proves the migration added it (the scan needs it).
@@ -233,4 +314,16 @@ func TestOpen_LegacySchema_BackfillsWatermarkFromCache(t *testing.T) {
 	for _, e := range legacy {
 		assert.False(t, e.Starred, "legacy rows start unstarred")
 	}
+
+	// The old table was unique on url alone; the rebuilt one is
+	// unique on (url, name, filter), so the same URL can be
+	// subscribed again under different settings.
+	_, err = s.AddFeed(context.Background(), store.FeedDraft{
+		URL:  "https://legacy.example/feed",
+		Name: "Second subscription",
+	})
+	require.NoError(t, err, "unique(url) must be gone after the rebuild")
+	feeds, err := s.ListFeeds(context.Background())
+	require.NoError(t, err)
+	assert.Len(t, feeds, 2)
 }

@@ -11,6 +11,8 @@ import (
 type feedJSON struct {
 	ID            int64  `json:"id"`
 	URL           string `json:"url"`
+	Name          string `json:"name,omitempty"`
+	Filter        string `json:"filter,omitempty"`
 	Title         string `json:"title"`
 	SiteURL       string `json:"siteUrl,omitempty"`
 	LastFetchedAt string `json:"lastFetchedAt,omitempty"`
@@ -30,6 +32,8 @@ func newFeedJSON(f store.Feed, unread int) feedJSON {
 	out := feedJSON{
 		ID:        f.ID,
 		URL:       f.URL,
+		Name:      f.Name,
+		Filter:    f.Filter,
 		Title:     f.Title,
 		SiteURL:   f.SiteURL,
 		LastError: f.LastError,
@@ -57,12 +61,23 @@ func (a *API) listFeeds() (any, error) {
 	return out, nil
 }
 
-func (a *API) addFeed(url string) (any, error) {
-	feed, err := a.repo.AddFeed(a.ctx, url, "", "")
+func (a *API) addFeed(url, name, filter string) (any, error) {
+	feed, err := a.repo.AddFeed(a.ctx, store.FeedDraft{URL: url, Name: name, Filter: filter})
 	if err != nil {
 		return nil, fmt.Errorf("api: add feed: %w", err)
 	}
 	return addFeedResponse{Feed: newFeedJSON(*feed, 0)}, nil
+}
+
+// updateFeed applies the pencil-modal save: name and filter only —
+// the URL stays with the subscription because its watermark and read
+// state belong to it. A duplicate (url, name, filter) propagates as
+// ErrFeedExists; the UI recognizes the message to explain it.
+func (a *API) updateFeed(id int64, name, filter string) (any, error) {
+	if err := a.repo.UpdateFeed(a.ctx, id, name, filter); err != nil {
+		return nil, fmt.Errorf("api: update feed: %w", err)
+	}
+	return nil, nil
 }
 
 func (a *API) removeFeed(id int64) (any, error) {

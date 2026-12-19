@@ -23,7 +23,10 @@ func newTestStore(t *testing.T) *store.Store {
 // seedFeed subscribes a feed with a unique URL and returns it.
 func seedFeed(t *testing.T, s *store.Store) *store.Feed {
 	t.Helper()
-	f, err := s.AddFeed(context.Background(), "https://example.com/feed.xml", "Example", "")
+	f, err := s.AddFeed(context.Background(), store.FeedDraft{
+		URL:   "https://example.com/feed.xml",
+		Title: "Example",
+	})
 	require.NoError(t, err)
 	return f
 }

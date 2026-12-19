@@ -8,15 +8,29 @@ import (
 	"time"
 )
 
-// AddFeed inserts a new feed subscription and returns it with its ID.
-// It fails with ErrFeedExists if the URL is already subscribed.
-func (s *Store) AddFeed(ctx context.Context, url, title, siteURL string) (*Feed, error) {
+// FeedDraft describes a feed subscription to create. Title and
+// SiteURL come from OPML or stay empty until the first sync
+// discovers them; Name and Filter are the user's settings.
+type FeedDraft struct {
+	URL     string
+	Title   string
+	SiteURL string
+	Name    string
+	Filter  string
+}
+
+// AddFeed inserts a new subscription and returns it with its ID. Only
+// an exact (url, name, filter) duplicate fails with ErrFeedExists: the
+// same URL may be subscribed repeatedly under different names or
+// filters.
+func (s *Store) AddFeed(ctx context.Context, d FeedDraft) (*Feed, error) {
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO feeds (url, title, site_url) VALUES (?, ?, ?)`,
-		url, title, siteURL)
+		`INSERT INTO feeds (url, name, "filter", title, site_url)
+		 VALUES (?, ?, ?, ?, ?)`,
+		d.URL, d.Name, d.Filter, d.Title, d.SiteURL)
 	if err != nil {
 		if isUniqueViolation(err) {
-			return nil, fmt.Errorf("%w: %s", ErrFeedExists, url)
+			return nil, fmt.Errorf("%w: %s", ErrFeedExists, d.URL)
 		}
 		return nil, fmt.Errorf("store: add feed: %w", err)
 	}
@@ -24,13 +38,39 @@ func (s *Store) AddFeed(ctx context.Context, url, title, siteURL string) (*Feed,
 	if err != nil {
 		return nil, fmt.Errorf("store: add feed: %w", err)
 	}
-	return &Feed{ID: id, URL: url, Title: title, SiteURL: siteURL}, nil
+	return &Feed{
+		ID:      id,
+		URL:     d.URL,
+		Name:    d.Name,
+		Filter:  d.Filter,
+		Title:   d.Title,
+		SiteURL: d.SiteURL,
+	}, nil
+}
+
+// UpdateFeed changes the user-set settings of a subscription: display
+// name and title filter. URL, title, and read state belong to the
+// subscription and are never touched here. It fails with ErrNotFound
+// for an unknown feed and with ErrFeedExists when the result would
+// duplicate another subscription.
+func (s *Store) UpdateFeed(ctx context.Context, id int64, name, filter string) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE feeds SET name = ?, "filter" = ? WHERE id = ?`,
+		name, filter, id)
+	if err != nil {
+		if isUniqueViolation(err) {
+			return fmt.Errorf("%w: feed %d", ErrFeedExists, id)
+		}
+		return fmt.Errorf("store: update feed: %w", err)
+	}
+	return affectedOne(res, fmt.Errorf("%w: feed %d", ErrNotFound, id))
 }
 
 // GetFeed returns the feed with the given ID, or ErrNotFound.
 func (s *Store) GetFeed(ctx context.Context, id int64) (*Feed, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, url, title, site_url, last_fetched_at, last_error, watermark
+		`SELECT id, url, name, "filter", title, site_url,
+			last_fetched_at, last_error, watermark
 		 FROM feeds WHERE id = ?`, id)
 	f, err := scanFeed(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -45,7 +85,8 @@ func (s *Store) GetFeed(ctx context.Context, id int64) (*Feed, error) {
 // ListFeeds returns all feeds in subscription order.
 func (s *Store) ListFeeds(ctx context.Context) ([]Feed, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, url, title, site_url, last_fetched_at, last_error, watermark
+		`SELECT id, url, name, "filter", title, site_url,
+			last_fetched_at, last_error, watermark
 		 FROM feeds ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("store: list feeds: %w", err)
@@ -89,7 +130,8 @@ func (s *Store) SetFeedResult(ctx context.Context, id int64, fetchedAt time.Time
 }
 
 // UpdateFeedMeta refreshes the metadata discovered during a fetch.
-// Empty values overwrite existing ones; the last parse wins.
+// Empty values overwrite existing ones; the last parse wins. The
+// user-set name and filter are never touched here.
 func (s *Store) UpdateFeedMeta(ctx context.Context, id int64, title, siteURL string) error {
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE feeds SET title = ?, site_url = ? WHERE id = ?`,
@@ -119,7 +161,8 @@ func scanFeed(row interface{ Scan(...any) error }) (*Feed, error) {
 		fetchedAt sql.NullInt64
 		watermark int64
 	)
-	if err := row.Scan(&f.ID, &f.URL, &f.Title, &f.SiteURL, &fetchedAt, &f.LastError, &watermark); err != nil {
+	if err := row.Scan(&f.ID, &f.URL, &f.Name, &f.Filter, &f.Title, &f.SiteURL,
+		&fetchedAt, &f.LastError, &watermark); err != nil {
 		return nil, err
 	}
 	if fetchedAt.Valid {

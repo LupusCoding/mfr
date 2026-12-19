@@ -8,7 +8,8 @@ window.mfr = {
   listFeeds: () => rpc('listFeeds'),
   listEntries: (filter) => rpc('listEntries', filter || {}),
   getEntry: (id) => rpc('getEntry', id),
-  addFeed: (url) => rpc('addFeed', url),
+  addFeed: (url, name, filter) => rpc('addFeed', url, name, filter),
+  updateFeed: (id, name, filter) => rpc('updateFeed', id, name, filter),
   removeFeed: (id) => rpc('removeFeed', id),
   markRead: (ids, read) => rpc('markRead', ids, read),
   starEntry: (id, starred) => rpc('starEntry', id, starred),
@@ -28,6 +29,7 @@ const state = {
   entryId: 0, // currently open entry
   currentEntry: null, // detail of the open entry (from getEntry)
   lastSyncAt: 0, // epoch ms of the last reported sync
+  feedModalId: 0, // 0 = add mode, otherwise the feed being edited
 };
 
 // --- theme ---------------------------------------------------------
@@ -94,6 +96,13 @@ function formatDate(iso) {
 
 // --- rendering -----------------------------------------------------
 
+// displayName prefers the user-set name, then the title the feed
+// itself reports, then the URL: a sidebar entry always shows
+// something identifiable.
+function displayName(feed) {
+  return feed.name || feed.title || feed.url;
+}
+
 function renderFeeds() {
   const list = document.getElementById('feed-list');
   list.textContent = '';
@@ -112,7 +121,7 @@ function renderFeeds() {
 
     const name = document.createElement('span');
     name.className = 'feed-name';
-    name.textContent = feed.title || feed.url;
+    name.textContent = displayName(feed);
     btn.appendChild(name);
 
     if (feed.unread > 0) {
@@ -122,6 +131,14 @@ function renderFeeds() {
       btn.appendChild(badge);
     }
     li.appendChild(btn);
+
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'feed-edit';
+    edit.textContent = '\u270E';
+    edit.title = t('feeds.edit');
+    edit.addEventListener('click', () => openFeedModal(feed));
+    li.appendChild(edit);
 
     const remove = document.createElement('button');
     remove.type = 'button';
@@ -139,7 +156,7 @@ function renderFeeds() {
 function renderEntries() {
   const heading = document.getElementById('entries-heading');
   const active = state.feeds.find((f) => f.id === state.feedId);
-  heading.textContent = state.feedId === 0 ? t('feeds.all') : active.title || active.url;
+  heading.textContent = state.feedId === 0 ? t('feeds.all') : displayName(active);
 
   const list = document.getElementById('entry-list');
   list.textContent = '';
@@ -160,7 +177,7 @@ function renderEntries() {
     const parts = [];
     if (state.feedId === 0) {
       const feed = state.feeds.find((f) => f.id === entry.feedId);
-      if (feed) parts.push(feed.title || feed.url);
+      if (feed) parts.push(displayName(feed));
     }
     if (entry.author) parts.push(entry.author);
     if (entry.publishedAt) parts.push(formatDate(entry.publishedAt));
@@ -253,16 +270,6 @@ async function openEntry(id) {
     }
   } catch (err) {
     toast('toast.loadFailed');
-  }
-}
-
-async function addFeed(url) {
-  try {
-    await window.mfr.addFeed(url);
-    await refreshFeeds();
-    await window.mfr.syncNow(); // fills title and entries; sync-done refreshes
-  } catch (err) {
-    toast('toast.addFailed');
   }
 }
 
@@ -372,6 +379,59 @@ async function exportOPML() {
   }
 }
 
+// --- feed modal ----------------------------------------------------
+// Shared by the "Add feed" button and the per-feed pencil. In edit
+// mode the URL is read-only: watermark and read state belong to the
+// subscription, so changing it would silently start a new feed.
+
+function openFeedModal(feed) {
+  state.feedModalId = feed ? feed.id : 0;
+  const editing = !!feed;
+  document.getElementById('feed-modal-title').textContent = t(editing ? 'feeds.edit' : 'feeds.add');
+  const url = document.getElementById('feed-modal-url');
+  url.value = feed ? feed.url : '';
+  url.readOnly = editing;
+  document.getElementById('feed-modal-name').value = feed ? feed.name || '' : '';
+  document.getElementById('feed-modal-filter').value = feed ? feed.filter || '' : '';
+  document.getElementById('feed-modal').hidden = false;
+  (editing ? document.getElementById('feed-modal-name') : url).focus();
+}
+
+function closeFeedModal() {
+  document.getElementById('feed-modal').hidden = true;
+}
+
+async function saveFeedModal(event) {
+  event.preventDefault();
+  const url = document.getElementById('feed-modal-url').value.trim();
+  const name = document.getElementById('feed-modal-name').value.trim();
+  const filter = document.getElementById('feed-modal-filter').value.trim();
+  const editing = state.feedModalId;
+  try {
+    if (editing) await window.mfr.updateFeed(editing, name, filter);
+    else await window.mfr.addFeed(url, name, filter);
+    closeFeedModal();
+    await refreshFeeds();
+    renderEntries(); // the heading may show the renamed feed
+    if (!editing) await window.mfr.syncNow(); // fills title and entries
+  } catch (err) {
+    // Stay open so the values can be corrected — changing the name
+    // or filter is exactly how an exact-duplicate error resolves.
+    toast(duplicateSubscription(err)
+      ? 'toast.feedExists'
+      : editing ? 'toast.updateFailed' : 'toast.addFailed');
+  }
+}
+
+// duplicateSubscription recognizes the store's ErrFeedExists. The
+// bridge delivers Go errors as text, so the message is matched
+// against the phrase TestDispatch_AddFeed_Duplicate_ErrorMessage-
+// RecognizableByUI pins down on the Go side.
+function duplicateSubscription(err) {
+  const msg = String((err && err.message) || err);
+  return msg.indexOf('feed already exists') !== -1;
+}
+
 // --- settings modal ------------------------------------------------
 
 // anyModalOpen reports whether a modal is in front of the app, so
@@ -379,7 +439,8 @@ async function exportOPML() {
 function anyModalOpen() {
   return (
     !document.getElementById('settings-modal').hidden ||
-    !document.getElementById('export-modal').hidden
+    !document.getElementById('export-modal').hidden ||
+    !document.getElementById('feed-modal').hidden
   );
 }
 
@@ -474,13 +535,11 @@ function init() {
 
   document.getElementById('sync-btn').addEventListener('click', syncNow);
 
-  document.getElementById('add-form').addEventListener('submit', (event) => {
-    event.preventDefault();
-    const input = document.getElementById('feed-url');
-    const url = input.value.trim();
-    if (!url) return;
-    input.value = '';
-    addFeed(url);
+  document.getElementById('add-feed-btn').addEventListener('click', () => openFeedModal(null));
+  document.getElementById('feed-form').addEventListener('submit', saveFeedModal);
+  document.getElementById('feed-cancel').addEventListener('click', closeFeedModal);
+  document.getElementById('feed-modal').addEventListener('click', (event) => {
+    if (event.target.id === 'feed-modal') closeFeedModal(); // backdrop
   });
 
   document.getElementById('settings-btn').addEventListener('click', openSettings);
@@ -513,6 +572,7 @@ function init() {
     if (event.key === 'Escape') {
       closeSettings();
       closeExportModal();
+      closeFeedModal();
       return;
     }
     // Never hijack typing, modifier combos, or keys behind a modal.

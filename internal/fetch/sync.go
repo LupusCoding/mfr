@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/lupuscoding/mfr/internal/store"
@@ -109,10 +110,11 @@ func (s *Syncer) Sync(ctx context.Context) error {
 
 // syncFeed refreshes one feed: remote content wins for metadata and
 // entries, while read state stays untouched (store's job). Entries
-// older than the cutoff are not stored in the first place, undated
-// ones are stamped with the pull time so they age out too, and
-// without backfill only entries newer than the feed's watermark are
-// stored — what the cache already has is never re-fetched as unread.
+// older than the cutoff are not stored in the first place, entries
+// the title filter drops are not stored at all, undated ones are
+// stamped with the pull time so they age out too, and without
+// backfill only entries newer than the feed's watermark are stored —
+// what the cache already has is never re-fetched as unread.
 func (s *Syncer) syncFeed(ctx context.Context, f store.Feed, cutoff time.Time) error {
 	at := time.Now()
 	parsed, err := s.client.Fetch(ctx, f.URL)
@@ -127,9 +129,12 @@ func (s *Syncer) syncFeed(ctx context.Context, f store.Feed, cutoff time.Time) e
 	// The newest real date decides both what counts as new and where
 	// the watermark moves. Read it before undated entries get their
 	// pull-time stamp, which must never advance the watermark: "now"
-	// would hide genuine articles published earlier today.
+	// would hide genuine articles published earlier today. It counts
+	// entries the filter drops as well: the watermark marks what the
+	// feed has published, so clearing a filter later cannot flood the
+	// list with the entries it hid.
 	newest := newestPublished(parsed.Entries)
-	entries := parsed.Entries
+	entries := matchingFilter(parsed.Entries, f.Filter)
 	if !s.loadOld() && !f.Watermark.IsZero() {
 		entries = newerThanWatermark(entries, f.Watermark)
 	}
@@ -147,6 +152,24 @@ func (s *Syncer) syncFeed(ctx context.Context, f store.Feed, cutoff time.Time) e
 		return s.store.SetFeedWatermark(ctx, f.ID, newest)
 	}
 	return nil
+}
+
+// matchingFilter applies the feed's include-only title filter: keep
+// an entry when its title contains the filter text, ignoring case.
+// An empty filter keeps everything. This runs at store time, so it
+// never deletes entries that are already in the database.
+func matchingFilter(entries []store.Entry, filter string) []store.Entry {
+	if filter == "" {
+		return entries
+	}
+	needle := strings.ToLower(filter)
+	kept := make([]store.Entry, 0, len(entries))
+	for _, e := range entries {
+		if strings.Contains(strings.ToLower(e.Title), needle) {
+			kept = append(kept, e)
+		}
+	}
+	return kept
 }
 
 // newerThanWatermark keeps entries published after the watermark and

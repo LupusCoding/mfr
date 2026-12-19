@@ -213,7 +213,7 @@ func TestListEntries_FilterCombinations(t *testing.T) {
 	s := newTestStore(t)
 
 	feed1 := seedFeed(t, s)
-	feed2, err := s.AddFeed(ctx, "https://other.example/feed", "", "")
+	feed2, err := s.AddFeed(ctx, store.FeedDraft{URL: "https://other.example/feed"})
 	require.NoError(t, err)
 
 	day := func(d int) time.Time { return time.Date(2024, 5, d, 0, 0, 0, 0, time.UTC) }
@@ -337,7 +337,7 @@ func TestUnreadCounts_CountsUnreadPerFeed(t *testing.T) {
 	s := newTestStore(t)
 
 	feed1 := seedFeed(t, s)
-	feed2, err := s.AddFeed(ctx, "https://other.example/feed", "", "")
+	feed2, err := s.AddFeed(ctx, store.FeedDraft{URL: "https://other.example/feed"})
 	require.NoError(t, err)
 
 	require.NoError(t, s.UpsertEntries(ctx, feed1.ID, []store.Entry{

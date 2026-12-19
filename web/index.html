@@ -18,10 +18,7 @@
 
   <main class="panes">
     <aside class="pane feeds-pane">
-      <form id="add-form" autocomplete="off">
-        <input id="feed-url" type="url" required data-i18n-placeholder="feeds.urlPlaceholder">
-        <button id="add-btn" class="btn primary" type="submit" data-i18n-title="feeds.add">+</button>
-      </form>
+      <button id="add-feed-btn" class="btn primary" type="button" data-i18n="feeds.add"></button>
       <ul id="feed-list" class="list"></ul>
       <p id="feeds-empty" class="empty" data-i18n="feeds.empty"></p>
     </aside>
@@ -87,6 +84,31 @@
       <div class="modal-actions">
         <button id="export-close" class="btn" type="button" data-i18n="common.close"></button>
       </div>
+    </div>
+  </div>
+
+  <div id="feed-modal" class="modal" hidden>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="feed-modal-title">
+      <h2 id="feed-modal-title" class="modal-title"></h2>
+      <form id="feed-form" autocomplete="off">
+        <label class="field">
+          <span data-i18n="feeds.urlLabel"></span>
+          <input id="feed-modal-url" type="url" required data-i18n-placeholder="feeds.urlPlaceholder">
+        </label>
+        <label class="field">
+          <span data-i18n="feeds.nameLabel"></span>
+          <input id="feed-modal-name" type="text" data-i18n-placeholder="feeds.namePlaceholder">
+        </label>
+        <label class="field">
+          <span data-i18n="feeds.filterLabel"></span>
+          <input id="feed-modal-filter" type="text">
+        </label>
+        <p class="field-note" data-i18n="feeds.filterNote"></p>
+        <div class="modal-actions">
+          <button id="feed-cancel" class="btn" type="button" data-i18n="common.cancel"></button>
+          <button id="feed-save" class="btn primary" type="submit" data-i18n="common.save"></button>
+        </div>
+      </form>
     </div>
   </div>
 

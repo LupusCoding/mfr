@@ -21,8 +21,12 @@ var (
 
 // Feed is a subscribed feed source.
 type Feed struct {
-	ID            int64
-	URL           string
+	ID   int64
+	URL  string
+	Name string // user-set display name; empty falls back to Title
+	// Filter is include-only: only entries whose title contains it
+	// (case-insensitive substring) are stored. Empty keeps everything.
+	Filter        string
 	Title         string
 	SiteURL       string
 	LastFetchedAt time.Time // zero if never fetched
@@ -57,15 +61,20 @@ type Store struct {
 
 // schema is applied on Open. Statements are executed individually
 // because drivers differ in whether Exec accepts multiple statements.
+// "filter" is quoted because it is a SQLite keyword (the FILTER clause
+// of aggregate and window functions).
 var schema = []string{
 	`CREATE TABLE IF NOT EXISTS feeds (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		url TEXT NOT NULL UNIQUE,
+		url TEXT NOT NULL,
+		name TEXT NOT NULL DEFAULT '',
+		"filter" TEXT NOT NULL DEFAULT '',
 		title TEXT NOT NULL DEFAULT '',
 		site_url TEXT NOT NULL DEFAULT '',
 		last_fetched_at INTEGER,
 		last_error TEXT NOT NULL DEFAULT '',
-		watermark INTEGER NOT NULL DEFAULT 0
+		watermark INTEGER NOT NULL DEFAULT 0,
+		UNIQUE(url, name, "filter")
 	)`,
 	`CREATE TABLE IF NOT EXISTS entries (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -136,7 +145,82 @@ func (s *Store) migrate(ctx context.Context) error {
 			 WHERE e.feed_id = feeds.id AND e.published_at > 0), 0)`); err != nil {
 		return err
 	}
-	return s.addColumn(ctx, "entries", "starred", `starred INTEGER NOT NULL DEFAULT 0`, "")
+	if err := s.addColumn(ctx, "entries", "starred", `starred INTEGER NOT NULL DEFAULT 0`, ""); err != nil {
+		return err
+	}
+	// Last: rebuildFeeds copies the watermark column, so it has to
+	// exist by then. Fresh databases already have the final feeds
+	// shape and skip the rebuild entirely.
+	return s.rebuildFeeds(ctx)
+}
+
+// rebuildFeeds upgrades a pre-subscription database to name/filter
+// columns with UNIQUE(url, name, filter) instead of UNIQUE(url).
+// SQLite cannot alter a table constraint, so the table is recreated
+// and its rows copied. It only runs when the name column is missing;
+// fresh databases get the final shape from schema.
+func (s *Store) rebuildFeeds(ctx context.Context) error {
+	has, err := hasColumn(ctx, s.db, "feeds", "name")
+	if err != nil || has {
+		return err
+	}
+	// DROP TABLE with foreign keys enabled performs an implicit
+	// DELETE that would cascade into entries, so enforcement is
+	// suspended for the rebuild — SQLite's documented procedure for
+	// schema changes. The pragma is connection-scoped and a no-op
+	// inside a transaction; the store runs on a single connection,
+	// so it cannot race with another user of the database.
+	if _, err := s.db.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+		return fmt.Errorf("store: migrate feeds: %w", err)
+	}
+	err = s.rebuildFeedsTx(ctx)
+	if _, perr := s.db.ExecContext(ctx, `PRAGMA foreign_keys = ON`); perr != nil {
+		if err == nil {
+			err = fmt.Errorf("store: migrate feeds: restore foreign_keys: %w", perr)
+		} else {
+			err = fmt.Errorf("%w (restore foreign_keys: %v)", err, perr)
+		}
+	}
+	return err
+}
+
+// rebuildFeedsTx recreates the feeds table with the new shape and
+// copies every row, preserving row ids so entries keep pointing at
+// their feed.
+func (s *Store) rebuildFeedsTx(ctx context.Context) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: migrate feeds: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, stmt := range []string{
+		`CREATE TABLE feeds_migrated (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			url TEXT NOT NULL,
+			name TEXT NOT NULL DEFAULT '',
+			"filter" TEXT NOT NULL DEFAULT '',
+			title TEXT NOT NULL DEFAULT '',
+			site_url TEXT NOT NULL DEFAULT '',
+			last_fetched_at INTEGER,
+			last_error TEXT NOT NULL DEFAULT '',
+			watermark INTEGER NOT NULL DEFAULT 0,
+			UNIQUE(url, name, "filter")
+		)`,
+		`INSERT INTO feeds_migrated (id, url, name, "filter", title, site_url,
+			last_fetched_at, last_error, watermark)
+			SELECT id, url, '', '', title, site_url,
+			last_fetched_at, last_error, watermark FROM feeds`,
+		`DROP TABLE feeds`,
+		`ALTER TABLE feeds_migrated RENAME TO feeds`,
+	} {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("store: migrate feeds: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: migrate feeds: %w", err)
+	}
+	return nil
 }
 
 // addColumn adds column to table when it is missing, running the

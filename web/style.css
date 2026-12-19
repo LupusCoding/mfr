@@ -154,21 +154,9 @@ body {
 
 /* --- feeds --- */
 
-#add-form {
-  display: flex;
-  gap: 6px;
+#add-feed-btn {
+  width: 100%;
   margin-bottom: 10px;
-}
-
-#feed-url {
-  flex: 1;
-  min-width: 0;
-  padding: 5px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--panel);
-  color: var(--fg);
-  font: inherit;
 }
 
 .list {
@@ -227,7 +215,8 @@ body {
   font-size: 12px;
 }
 
-.feed-remove {
+.feed-remove,
+.feed-edit {
   visibility: hidden;
   border: none;
   background: none;
@@ -238,7 +227,8 @@ body {
   padding: 4px;
 }
 
-.feed-item:hover .feed-remove {
+.feed-item:hover .feed-remove,
+.feed-item:hover .feed-edit {
   visibility: visible;
 }
 
@@ -455,6 +445,18 @@ body {
   border-radius: 6px;
   background: var(--bg);
   color: var(--fg);
+}
+
+/* Feed modal fields hold URLs and free text; the 96px number-field
+   width would truncate them. */
+#feed-modal .field input {
+  width: 65%;
+}
+
+/* An existing subscription's URL is shown but locked: its watermark
+   and read state belong to the row. */
+#feed-modal-url[readonly] {
+  color: var(--muted);
 }
 
 /* Checkboxes size to their content, not the number-input width. */
