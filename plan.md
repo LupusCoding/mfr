@@ -12,7 +12,7 @@ the binary.
 |---|---|
 | Interface | Native window via embedded WebView (`webview/webview_go`); UI embedded with `//go:embed`, no server |
 | Storage | SQLite — single file DB (`modernc.org/sqlite`, pure Go) |
-| Formats | RSS + Atom (JSON Feed deferred to post-v1) |
+| Formats | RSS, Atom, JSON Feed (milestone 13) |
 | Scope v1 | Core reading loop: add/list/remove feeds, sync, mark read/unread, browse & read articles, OPML import/export |
 | Module path | `github.com/lupuscoding/mfr` |
 | Quality gates | AGENTS.md: SOLID + clean code, ≥ 70% coverage over `./internal/...`, only valuable tests |
@@ -31,7 +31,7 @@ the binary.
 |---|---|
 | Window | `github.com/webview/webview_go` (WKWebView / WebView2 / WebKitGTK) |
 | DB | `modernc.org/sqlite` (pure Go) |
-| Feed parsing | `github.com/mmcdole/gofeed` (RSS + Atom); OPML via `internal/opml` |
+| Feed parsing | `github.com/mmcdole/gofeed` (RSS, Atom, JSON Feed); OPML via `internal/opml` |
 | HTML sanitization | `github.com/microcosm-cc/bluemonday` (feed content is untrusted) |
 | UI | Vanilla HTML/CSS/JS via `//go:embed` — no npm, no bundler |
 | Assertions (tests) | `github.com/stretchr/testify` (`require`/`assert`) |
@@ -139,12 +139,14 @@ the DOM.
   Adding a language later = adding a dictionary (and later a language
   picker) — no strings need to be touched in the HTML/JS logic.
 - Hardcoded user-visible English in `web/` is prohibited (see AGENTS.md).
-- **Open question for multi-locale**: de/es/zh/ja/sv/fi are all likely,
-  and one file per language (`en.json`, `de.json`, …) may be easier to
-  maintain than a growing `i18n.js`. Note that the UI cannot `fetch()`
-  JSON files — the webview's opaque origin blocks it — so a split would
-  have to be embedded and injected by Go. Deferred until the second
-  language actually lands (see Deferred).
+- **Multi-locale delivery (decided)**: one `web/locales/<lang>.js`
+  per language, inlined by `web/embed.go` — the page has a null base
+  URL, so neither relative script tags nor `fetch()` can load locale
+  files at runtime. Language resolves from `navigator.language` with
+  a `language` override in `config.json`; a Go test enforces key
+  parity against `en`. Milestone 15 ships this infrastructure only;
+  the translations themselves are deferred (see
+  docs/concepts/i18n-languages.md).
 
 ## Sync strategy
 
@@ -203,6 +205,28 @@ the DOM.
     browser via an `openExternal` bridge (http/https only, validated
     in Go since feed content is untrusted); in-article links route
     through the same bridge instead of `window.open` ✅
+13. **JSON Feed** — JSON Feed URLs subscribe like RSS/Atom; `gofeed`
+    already sniffs the format (spike verified), so this is fixtures +
+    tests in `internal/fetch` — no new dependency, no schema or UI
+    change, no `Accept`-header change. Details:
+    docs/concepts/json-feed.md
+14. **Folders** — sidebar groups feeds: one folder per feed,
+    nesting one level (parent → subfolder → feeds), folderless feeds
+    stay at the top; a folder row shows an unread **dot** (no number)
+    when any contained feed has unread; folders are created first via
+    a Manage folders dialog and chosen from a dropdown in the
+    add/edit feed dialog; feeds move between folders through the edit
+    dialog, folders are never moved; deleting a non-empty folder
+    deletes its feeds behind a confirmation modal showing the feed
+    count; OPML import/export keeps the nesting. Details:
+    docs/concepts/folders.md
+15. **Language infrastructure** — one `web/locales/<lang>.js` per
+    language, inlined by `web/embed.go` (the null base URL rules out
+    runtime loading); `t()` resolves `navigator.language` with a
+    `language` override in `config.json`; a Go test enforces key
+    parity against `en`. No second language and no language picker
+    yet — both arrive with the first contributed translation.
+    Details: docs/concepts/i18n-languages.md
 
 ## Quality gates (from AGENTS.md)
 
@@ -216,13 +240,11 @@ the DOM.
 
 ## Deferred (post-v1)
 
-JSON Feed support, full-text search, full-text fetch (readability-style),
-folders.
+Full-text search, full-text fetch (readability-style) — drafts in
+docs/concepts/ awaiting their open questions.
 
 - **Windows build** — cross-compile from Linux with `gcc-mingw-w64`
   (`make build-windows`); no code changes expected, never tested.
-- **i18n restructure** — likely locales: German, Spanish, Chinese,
-  Japanese, Swedish, Finnish. Decide whether strings stay in
-  `web/i18n.js` or move to per-language JSON embedded and injected by
-  Go (the opaque origin rules out `fetch()`). Decided when the second
-  language lands.
+- **Languages** — the infrastructure lands as milestone 15; the
+  actual translations (German, Spanish, Chinese, Japanese, Swedish,
+  Finnish) are contributed later, gated by the key-parity test.

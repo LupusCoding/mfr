@@ -22,11 +22,11 @@ Each file uses the same skeleton:
 
 | Concept | File | Status |
 |---|---|---|
-| JSON Feed support | [json-feed.md](json-feed.md) | draft |
-| Full-text search | [full-text-search.md](full-text-search.md) | draft |
+| JSON Feed support | [json-feed.md](json-feed.md) | approved — milestone 13 |
+| Folders | [folders.md](folders.md) | approved — milestone 14 |
+| Multiple languages | [i18n-languages.md](i18n-languages.md) | approved (infrastructure only) — milestone 15 |
+| Full-text search | [full-text-search.md](full-text-search.md) | draft — pending the FTS5 spike |
 | Full-text fetch (readability) | [readability.md](readability.md) | draft |
-| Folders | [folders.md](folders.md) | draft |
-| Multiple languages | [i18n-languages.md](i18n-languages.md) | draft |
 
 Engineering tasks that are not features (Windows cross-build,
 `web/mfr.d.ts` for the IDE) stay in plan.md's Deferred section.

@@ -1,6 +1,6 @@
 # JSON Feed support
 
-Status: **draft** · Added: 2026-12-20
+Status: **approved** · Added: 2026-12-20 · Milestone: 13
 
 ## Motivation
 
@@ -25,19 +25,20 @@ feed dialog, same entries, no format the user has to care about.
   `internal/fetch/testdata/*.json` fixtures and tests asserting the
   same stored shape as the RSS/Atom fixtures (title, site URL, entry
   GUIDs, dates, content).
-- Check whether the `Accept` request header should advertise
-  `application/feed+json` — some servers content-negotiate.
-- `maxFeedSize`, timeout, user agent and the watermark/filter pipeline
-  apply unchanged; conversion already goes through `convert()`.
-
-## Open questions
-
-- Does `gofeed` v1.7.0 handle JSON Feed's `authors`/`language`
-  fields the way we want, or does `convert()` need small additions?
-- Should the fetcher send an `Accept` header listing the three
-  formats, or stay format-agnostic?
+- **Spike result (2026-12-20)**: a temporary test parsed a JSON Feed
+  v1.1 document with `gofeed.NewParser().Parse` — title, item GUID,
+  link and `date_published` all came through; `Author` is nil, which
+  `authorOf` already tolerates. `convert()` needs no changes.
 - Feed discovery (finding a feed from a site URL) is **not** part of
   this concept — users paste the feed URL directly today.
+
+## Decisions (2026-12-20)
+
+- **No `Accept` header change** — stay format-agnostic and let
+  `gofeed` sniff the document, exactly as RSS/Atom work today.
+  Revisit only if a real server refuses our requests.
+- Fixtures + tests are the whole feature; no new dependency, no
+  schema change, no UI change (the Add feed dialog is format-blind).
 
 ## Out of scope
 
