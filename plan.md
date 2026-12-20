@@ -270,6 +270,13 @@ priority list in docs/concepts/README.md.
     `addExampleFeed` bridge method; the syncer skips non-http(s)
     URLs so it never records an error. Details:
     docs/concepts/app-tour.md
+19. **Version hint** — a footer bar spans the bottom of the layout
+    with the build version at its right side (left side empty). The
+    version comes from a `version.Version` ldflags var (default
+    `dev`); the Makefile `build-*` targets inject
+    `git describe --tags --always`. Exposed to the UI by a
+    `getVersion` bridge method called once at startup. Verbatim,
+    not translated. Details: docs/concepts/version-hint.md
 
 ## Quality gates (from AGENTS.md)
 
