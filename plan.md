@@ -256,6 +256,20 @@ priority list in docs/concepts/README.md.
     `rebuildFeeds` gate; watermark semantics unchanged (dropped
     entries still advance it); a future readability full text is
     never re-filtered. Details: docs/concepts/content-filter.md
+18. **App tour** — first run offers a Start/Dismiss dialog
+    (`tourSeen` flag in config.json, set on dismiss or completion;
+    re-openable from settings); eight spotlighted steps with stable
+    ids inserted relative to each other (after/before/append — a
+    missing target element is skipped) so future features slot in
+    without renumbering: layout (panes, indicators, All feeds),
+    add-feed (full dialog + synthetic example feed), navigation
+    (j/k inline), reader-actions (star/read-state buttons + sync
+    and r), open-in-browser, remove-feed (removes the example),
+    settings (incl. theme button), OPML. The example feed is an
+    embedded 3–5-post fixture parsed via gofeed and added by a new
+    `addExampleFeed` bridge method; the syncer skips non-http(s)
+    URLs so it never records an error. Details:
+    docs/concepts/app-tour.md
 
 ## Quality gates (from AGENTS.md)
 
