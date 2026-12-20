@@ -30,5 +30,33 @@ Each file uses the same skeleton:
 | Full-text search | [full-text-search.md](full-text-search.md) | draft — pending the FTS5 spike |
 | Full-text fetch (readability) | [readability.md](readability.md) | draft |
 
+**Awaiting spec** (user will detail these one-by-one): app tour for
+new users, version hint (footer or settings dialog), "new features"
+dialog since last update, support button (GitHub issues), documentation
+button (project README).
+
+## Implementation priority
+
+Milestone numbers in plan.md are **stable identifiers**: they record
+when a concept was planned and never move — renumbering would churn
+history and force a justification for what is only a priority
+change. This list is the living build order; edit it freely as
+priorities move, no ceremony needed:
+
+1. **Folders** (milestone 14)
+2. **Mark feed as read** (16)
+3. **Multiple languages — infrastructure** (15)
+4. **Content-aware filter** (17)
+5. **JSON Feed** (13)
+
+The only technical constraint, already satisfied by this order:
+content-filter's uniqueness rebuild (`rebuildFeeds`) must copy
+`folder_id`, so **Folders lands before Content-aware filter** — or
+the rebuild is written to copy whatever columns exist. Everything
+else is independent; the order here is preference, not correctness.
+
+New concepts are appended here when approved; a concept can be
+reordered, split or dropped without touching plan.md.
+
 Engineering tasks that are not features (Windows cross-build,
 `web/mfr.d.ts` for the IDE) stay in plan.md's Deferred section.

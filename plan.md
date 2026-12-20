@@ -175,6 +175,10 @@ the DOM.
 
 ## Implementation order
 
+Milestones 13+ come from docs/concepts/: their numbers are **stable
+identifiers** (never renumbered) — the living build order is the
+priority list in docs/concepts/README.md.
+
 0. **Docs** — `AGENTS.md` with approved content ✅
 1. **Skeleton** — `go mod init github.com/lupuscoding/mfr`, empty webview window opens ✅
 2. **Store** — schema + CRUD (feeds, entries, read state) ✅
