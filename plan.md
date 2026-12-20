@@ -231,6 +231,13 @@ the DOM.
     parity against `en`. No second language and no language picker
     yet — both arrive with the first contributed translation.
     Details: docs/concepts/i18n-languages.md
+16. **Mark feed as read** — "Mark all as read" button in the entry
+    list heading next to the feed title; marks every entry of the
+    currently opened feed as read in one click (store-side single
+    `UPDATE`, `markFeedRead` bridge method). Read-only direction (no
+    bulk mark-unread), hidden in the All feeds view, no
+    confirmation, failure via the existing toast. Details:
+    docs/concepts/mark-feed-read.md
 
 ## Quality gates (from AGENTS.md)
 

@@ -25,6 +25,7 @@ Each file uses the same skeleton:
 | JSON Feed support | [json-feed.md](json-feed.md) | approved — milestone 13 |
 | Folders | [folders.md](folders.md) | approved — milestone 14 |
 | Multiple languages | [i18n-languages.md](i18n-languages.md) | approved (infrastructure only) — milestone 15 |
+| Mark feed as read | [mark-feed-read.md](mark-feed-read.md) | approved — milestone 16 |
 | Full-text search | [full-text-search.md](full-text-search.md) | draft — pending the FTS5 spike |
 | Full-text fetch (readability) | [readability.md](readability.md) | draft |
 
