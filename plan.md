@@ -244,8 +244,11 @@ the DOM.
     an "also match content" checkbox (default off = today's
     title-only behavior): with it on, an entry is stored when its
     title **or** its tag-stripped content contains the filter text
-    (case-insensitive substring; empty filter keeps all). Uniqueness
-    grows to `(url, name, filter, filter_content)` via the existing
+    (case-insensitive substring; empty filter keeps all). A settings
+    checkbox (`filterContentByDefault`, default false) pre-checks
+    the box for **new** feeds only — existing feeds stay disabled
+    until enabled per feed. Uniqueness grows to
+    `(url, name, filter, filter_content)` via the existing
     `rebuildFeeds` gate; watermark semantics unchanged (dropped
     entries still advance it); a future readability full text is
     never re-filtered. Details: docs/concepts/content-filter.md

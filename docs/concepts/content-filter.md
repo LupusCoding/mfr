@@ -24,6 +24,15 @@ alone is not where the signal is.
   Empty filter still keeps everything regardless of the checkbox.
 - The checkbox is greyed out while the filter field is empty (nothing
   to match against).
+- **A settings checkbox decides the default state of the content
+  filter for new feeds**: `filterContentByDefault` in
+  `config.json` (default **false**), shown in the settings dialog.
+  The feed dialog pre-checks the box in *add* mode when the setting
+  is on; *edit* mode always shows the stored per-feed flag.
+- **Migration is deliberately inert**: every feed that exists when
+  this ships keeps `filter_content = 0` (the column default) — the
+  setting only affects feeds created afterwards, and users enable
+  the content filter per feed by hand.
 
 ## Design notes
 
@@ -57,6 +66,13 @@ alone is not where the signal is.
   `updateFeed(id, name, filter, filterContent)` gain a fourth
   argument (strict, like today's three); `feedJSON` carries
   `filterContent`.
+- **Settings**: `config.json` gains `filterContentByDefault`
+  (boolean, default false — `config` package: field, default,
+  parse/report like `loadOldEntries`); the settings dialog gets a
+  checkbox (`settings.filterContentDefault`) with a note that
+  existing feeds are unaffected. OPML-imported feeds are created
+  with flag 0 and an empty filter, so the setting is irrelevant to
+  them in practice.
 - **Web**: checkbox in `#feed-form` (`feeds.filterContent`), wired
   through `saveFeedModal`; the field note (`feeds.filterNote`) is
   updated to mention content when checked.
@@ -71,7 +87,9 @@ alone is not where the signal is.
 
 | Question | Decision |
 |---|---|
-| Default | Checkbox off — title-only, current behavior |
+| Default (per feed) | Checkbox off — title-only, current behavior |
+| Default for new feeds | Settings checkbox `filterContentByDefault` (config.json, default false) pre-checks the feed dialog's add mode only |
+| Migration | Existing feeds stay disabled (`filter_content = 0`); enabling is a manual per-feed act |
 | Match semantics | Include-only, case-insensitive substring, title **or** content when enabled |
 | Content basis | Tag-stripped text of the stored feed content (`x/net/html`), not raw HTML |
 | Existing rows | Never re-filtered (consistent with today's filter) |
