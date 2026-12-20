@@ -3,6 +3,13 @@
 A single-binary desktop feed reader with a native window (WebView) and an
 embedded HTML/JS UI. No server, no frontend build step.
 
+Documentation:
+
+- [docs/manual.md](docs/manual.md) — user manual: panes, dialogs,
+  settings, shortcuts, where data lives, known limitations.
+- [docs/concepts/](docs/concepts/) — drafts of features planned for
+  after v1.
+
 ## Build
 
 Requires GTK3 and WebKitGTK development libraries:
