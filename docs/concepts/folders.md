@@ -11,46 +11,64 @@ folders, many readers call them collections).
 
 ## Proposal (decided)
 
-- Feeds belong to **at most one folder**; folderless feeds stay at
-  the top level of the sidebar, as today's list works.
-- Folders may nest **one level**: a parent folder can contain
-  subfolders, a subfolder contains feeds — never deeper.
+- **One invisible `<root>` folder** holds everything at the top
+  level: feeds without a folder and the top-level folders. Every
+  feed therefore always belongs to exactly one folder, and every
+  folder has a parent — the UI still calls a root feed "folderless"
+  and never shows the root itself.
+- **Nesting one level**: top-level folders (children of root)
+  contain feeds and may contain subfolders; subfolders contain feeds
+  only and can never have subfolders of their own. Only the manage
+  dialog enforces this — every other code path treats folders
+  uniformly.
+- **Ordering applies at every level**: within any folder, feeds
+  first, then subfolders, each group alphabetical. At the sidebar
+  top this reads as: folderless feeds, then folders.
 - Each folder row shows an **unread dot** (no number) to the left of
   its name whenever any feed it contains has unread entries — the
   same dot style as unread entries in the list.
 - **Folders are created before feeds**: the Add feed and Edit feed
   dialogs contain a dropdown of existing folders (plus a "no folder"
-  choice); creating, renaming and deleting folders happens in a
-  separate **Manage folders** dialog off the sidebar.
+  choice, which means root); creating, renaming and deleting folders
+  happens in a separate **Manage folders** dialog off the sidebar.
 - Feeds can be **moved between folders** through the edit dialog.
   Folders cannot be moved (no reparenting, no drag-reorder).
 - **Deleting a non-empty folder deletes its feeds** (and, through the
   existing cascade, their entries) — including feeds in subfolders.
   A confirmation modal must show **how many feeds** the deletion
-  removes.
+  removes. The root folder can never be deleted.
 
 ## Design notes
 
 - **Schema** (SQLite cannot alter constraints — follow the
   `addColumn` / `rebuildFeeds` precedent in `store`):
   - `folders(id INTEGER PRIMARY KEY, name TEXT NOT NULL,
-    parent_id INTEGER REFERENCES folders(id))` — `parent_id` NULL =
-    top level; enforce "one level" in code (never accept a parent
-    that itself has a parent) rather than with a constraint SQLite
-    cannot express.
-  - `feeds.folder_id INTEGER REFERENCES folders(id)` — NULL =
-    folderless. Additive via `addColumn`, so fresh and legacy
-    databases converge without a rebuild; row ids untouched, entries
-    stay attached.
+    parent_id INTEGER REFERENCES folders(id),
+    UNIQUE(parent_id, name))` — the **root row is seeded** with the
+    reserved constant `store.RootFolderID` (parent NULL) on every
+    `Open` (`INSERT OR IGNORE`); top-level folders have
+    `parent_id = RootFolderID`, subfolders have a top-level folder as
+    parent. Names are unique per parent, so "News" may exist twice
+    under different parents but not twice in one.
+  - `feeds.folder_id INTEGER NOT NULL DEFAULT RootFolderID
+    REFERENCES folders(id)` — no NULLs anywhere: "no folder" in the
+    dialog means root. Legacy migration: create `folders` + seed
+    root **first**, then `addColumn folder_id … DEFAULT <root id>`
+    — existing feeds land in root with no backfill `UPDATE`.
   - The `(url, name, filter)` uniqueness triple is unchanged —
     folders are not part of subscription identity.
+  - Guards in code (not constraints): root is unlistable,
+    unrenamable, undeletable; a folder's parent may only be root or
+    a top-level folder, which makes "never deeper than one level" a
+    single check at creation time.
 - **Deletion**: not a blind FK cascade — the store gets an explicit
-  `DeleteFolder` that runs in one transaction: count the affected
-  feeds (the confirmation modal needs this number anyway), delete the
-  folder subtree, delete its feeds (entries follow the existing
-  `ON DELETE CASCADE`). One query path, one count, no surprise.
-  `foreign_keys` stays ON; the `PRAGMA foreign_keys = OFF` dance
-  remains exclusive to the one-time `rebuildFeeds` migration.
+  `DeleteFolder` that rejects root, then runs in one transaction:
+  count the affected feeds (the confirmation modal needs this number
+  anyway), delete the folder subtree, delete its feeds (entries
+  follow the existing `ON DELETE CASCADE`). One query path, one
+  count, no surprise. `foreign_keys` stays ON; the
+  `PRAGMA foreign_keys = OFF` dance remains exclusive to the
+  one-time `rebuildFeeds` migration.
 - **Layering**: `store` owns schema and queries (`ListFolders`,
   `CreateFolder`, `RenameFolder`, `DeleteFolder` + count,
   `folder_id` in `FeedDraft`/`Feed`); `api` exposes the folder bridge
@@ -69,14 +87,15 @@ folders, many readers call them collections).
 
 | Question | Decision |
 |---|---|
+| Model | Invisible `<root>` folder (seeded, reserved id) holds top-level feeds and folders — every feed and folder always has a parent, no NULLs |
 | Folders vs tags | One folder per feed |
-| Nesting | One level allowed (parent → subfolder → feeds), deeper rejected in code |
+| Nesting | One level below root: root → folder → subfolder → feeds, deeper rejected at creation |
 | Unread indicator | Dot, no number, left of the folder name; on if any contained feed has unread |
-| Folder required? | No — "no folder" choice, folderless feeds at the sidebar top |
+| Folder required? | No — "no folder" choice maps to root; root feeds render at the sidebar top as today |
 | Where managed | Dropdown in add/edit feed dialog + separate Manage folders dialog (create/rename/delete) |
 | Moving feeds | Via the edit dialog; folders themselves are never moved |
-| Deleting non-empty folder | Deletes the contained feeds; confirmation modal showing the feed count is mandatory |
-| Ordering | Alphabetical within each level (no drag-reorder) |
+| Deleting non-empty folder | Deletes the contained feeds; confirmation modal showing the feed count is mandatory; root is never deletable |
+| Ordering | Within any folder: feeds first, then subfolders, each alphabetical (no drag-reorder) |
 
 ## Out of scope
 

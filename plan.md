@@ -210,16 +210,20 @@ the DOM.
     tests in `internal/fetch` — no new dependency, no schema or UI
     change, no `Accept`-header change. Details:
     docs/concepts/json-feed.md
-14. **Folders** — sidebar groups feeds: one folder per feed,
-    nesting one level (parent → subfolder → feeds), folderless feeds
-    stay at the top; a folder row shows an unread **dot** (no number)
+14. **Folders** — sidebar groups feeds around an invisible **root
+    folder** that holds top-level feeds and folders, so every feed
+    always belongs to a folder ("no folder" = root, rendered at the
+    sidebar top as today); nesting one level below root (root →
+    folder → subfolder → feeds, deeper rejected at creation); within
+    any folder feeds are listed first, then subfolders, each
+    alphabetical; a folder row shows an unread **dot** (no number)
     when any contained feed has unread; folders are created first via
     a Manage folders dialog and chosen from a dropdown in the
     add/edit feed dialog; feeds move between folders through the edit
     dialog, folders are never moved; deleting a non-empty folder
     deletes its feeds behind a confirmation modal showing the feed
-    count; OPML import/export keeps the nesting. Details:
-    docs/concepts/folders.md
+    count (root is never deletable); OPML import/export keeps the
+    nesting. Details: docs/concepts/folders.md
 15. **Language infrastructure** — one `web/locales/<lang>.js` per
     language, inlined by `web/embed.go` (the null base URL rules out
     runtime loading); `t()` resolves `navigator.language` with a
