@@ -16,3 +16,6 @@ Conventions:
   concept graduates there only when its open questions are settled —
   until then a concept is a proposal, not a commitment.
 - Docs are updated in the same commit as the behavior they describe.
+- Feature code lives on `feature/<kebab-case>` branches cut from
+  `develop`; specs and concepts may be committed directly on
+  `develop`. Agents never merge — see AGENTS.md, "Branch workflow".

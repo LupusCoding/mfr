@@ -59,6 +59,23 @@ SOLID and clean code are prerequisites, not aspirations.
 - Mark breaking changes with `!` after the scope and a
   `BREAKING CHANGE:` footer.
 
+### Branch workflow
+
+- `main` holds releases (version tags, e.g. `v1.0.0`).
+- `develop` is the integration branch: docs, specs, concepts and
+  test runs live here, and the user merges finished features into it.
+- Every feature is implemented on its own branch cut from `develop`:
+  `feature/<kebab-case>` — e.g. `feature/json-feed`,
+  `feature/folders`.
+- **Agents never merge** into `develop` or `main` — no
+  `git merge`, no fast-forwards, no rebases onto them. Merging is
+  the user's job; an agent finishes a feature by reporting that its
+  `feature/*` branch is ready to merge.
+- Agents may commit **docs, specs and concepts** directly on
+  `develop`, and run the quality gates on any branch, but all
+  feature code stays on its `feature/*` branch until the user
+  merges it.
+
 ### Clean code
 - Follow standard Go: `gofmt`, `go vet` clean; idiomatic naming;
   no unused code — delete it, git keeps history.
