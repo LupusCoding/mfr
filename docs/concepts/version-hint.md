@@ -57,7 +57,8 @@ today it only exists in git tags and the binary name.
   user builds) — explicitly **deferred** by the user on 2026-12-20;
   the open question was how to mark a build as "official". Revisit
   together with a release-process decision.
-- Update checks or "new version available" notices (a separate
-  concept — the "new features" dialog covers post-update onboarding).
+- Update checks or "new version available" notices — see
+  [check-for-updates.md](check-for-updates.md) (the "new features"
+  dialog covers post-update onboarding).
 - A copy-to-clipboard or click-to-copy version.
 - Showing the version anywhere but the footer.

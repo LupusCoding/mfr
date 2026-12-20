@@ -29,12 +29,14 @@ Each file uses the same skeleton:
 | Content-aware feed filter | [content-filter.md](content-filter.md) | approved — milestone 17 |
 | App tour | [app-tour.md](app-tour.md) | approved — milestone 18 |
 | Version hint | [version-hint.md](version-hint.md) | approved — milestone 19 |
+| Check for updates | [check-for-updates.md](check-for-updates.md) | draft — awaiting spec (incl. update process) |
 | Full-text search | [full-text-search.md](full-text-search.md) | draft — pending the FTS5 spike |
 | Full-text fetch (readability) | [readability.md](readability.md) | draft |
 
 **Awaiting spec** (user will detail these one-by-one): "new
 features" dialog since last update, support button (GitHub issues),
-documentation button (project README).
+documentation button (project README), check for updates (including
+the update process).
 
 ## Implementation priority
 
