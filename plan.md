@@ -74,7 +74,9 @@ entries (id, feed_id, guid, title, link, author, published_at,
   substring). An empty filter keeps everything. Filtered-out entries
   still advance the watermark — it marks what the feed has published,
   so clearing a filter later cannot flood the list with the entries
-  it hid.
+  it hid. Milestone 17 adds an opt-in per-feed checkbox to match the
+  entry's tag-stripped content as well (default off =
+  title-only).
 - Unread counts derived: `SELECT feed_id, COUNT(*) ... WHERE is_read = 0`.
 - `guid` falls back to link, then to a hash of title+date when missing.
 - `feeds.last_error` holds fetch failures so one broken feed never blocks others.
@@ -238,6 +240,15 @@ the DOM.
     bulk mark-unread), hidden in the All feeds view, no
     confirmation, failure via the existing toast. Details:
     docs/concepts/mark-feed-read.md
+17. **Content-aware filter** — the feed dialog's title filter gains
+    an "also match content" checkbox (default off = today's
+    title-only behavior): with it on, an entry is stored when its
+    title **or** its tag-stripped content contains the filter text
+    (case-insensitive substring; empty filter keeps all). Uniqueness
+    grows to `(url, name, filter, filter_content)` via the existing
+    `rebuildFeeds` gate; watermark semantics unchanged (dropped
+    entries still advance it); a future readability full text is
+    never re-filtered. Details: docs/concepts/content-filter.md
 
 ## Quality gates (from AGENTS.md)
 
