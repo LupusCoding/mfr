@@ -50,6 +50,34 @@ The same URL may be subscribed several times with different names or
 filters — each subscription keeps its own entries and read state. Only
 an exact (URL, name, filter) duplicate is rejected.
 
+## Folders
+
+The sidebar groups feeds around folders: folderless feeds sit at the
+top, folders follow alphabetically, and inside a folder come its
+feeds first, then its subfolders — each alphabetically. A folder row
+shows a dot when anything inside it (or in one of its subfolders) is
+unread. Clicking a folder row collapses or expands it — folders are
+pure grouping, so clicking never changes the entry list — and the
+collapsed state lasts until the app closes.
+
+Folders nest one level: a folder holds feeds and, optionally,
+subfolders; subfolders hold feeds only.
+
+- **Choosing a folder** — the Add feed and Edit feed dialogs have a
+  **Folder** dropdown; *No folder* puts the feed at the sidebar top.
+  The ✎ dialog also moves an existing feed between folders.
+- **Manage folders** (button under the sidebar list) creates,
+  renames, and deletes folders. Creating asks for a name and a
+  location (top level or an existing folder); renaming happens
+  inline in the list.
+- **Deleting** a folder deletes its feeds too — including feeds in
+  subfolders — after a confirmation that shows how many feeds go
+  away. Entries follow their feeds.
+
+OPML import creates the folders its outlines name (two levels deep
+at most), and export nests feeds under folder outlines, so a round
+trip keeps the grouping.
+
 ## Reading
 
 Click an entry in the list to open it; opening marks it read. The

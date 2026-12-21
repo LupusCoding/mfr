@@ -233,7 +233,7 @@ feed as read (16), content-aware filter (17), full-text search
     dialog, folders are never moved; deleting a non-empty folder
     deletes its feeds behind a confirmation modal showing the feed
     count (root is never deletable); OPML import/export keeps the
-    nesting. Details: docs/concepts/folders.md
+    nesting. Details: docs/concepts/folders.md ✅
 15. **Language infrastructure** — one `web/locales/<lang>.js` per
     language, inlined by `web/embed.go` (the null base URL rules out
     runtime loading); `t()` resolves `navigator.language` with a

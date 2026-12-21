@@ -27,6 +27,10 @@ folders, many readers call them collections).
 - Each folder row shows an **unread dot** (no number) to the left of
   its name whenever any feed it contains has unread entries — the
   same dot style as unread entries in the list.
+- **Clicking a folder row collapses or expands it** — expanded by
+  default, the state lasts for the session. Folders are pure
+  grouping, never a selection: the entry list only changes when a
+  feed is clicked.
 - **Folders are created before feeds**: the Add feed and Edit feed
   dialogs contain a dropdown of existing folders (plus a "no folder"
   choice, which means root); creating, renaming and deleting folders
@@ -50,11 +54,18 @@ folders, many readers call them collections).
     `parent_id = RootFolderID`, subfolders have a top-level folder as
     parent. Names are unique per parent, so "News" may exist twice
     under different parents but not twice in one.
-  - `feeds.folder_id INTEGER NOT NULL DEFAULT RootFolderID
-    REFERENCES folders(id)` — no NULLs anywhere: "no folder" in the
-    dialog means root. Legacy migration: create `folders` + seed
-    root **first**, then `addColumn folder_id … DEFAULT <root id>`
-    — existing feeds land in root with no backfill `UPDATE`.
+  - `feeds.folder_id INTEGER NOT NULL DEFAULT RootFolderID` — no
+    NULLs anywhere: "no folder" in the dialog means root. The column
+    deliberately carries **no `REFERENCES` clause**: SQLite refuses
+    `ALTER TABLE … ADD COLUMN … REFERENCES` together with a non-NULL
+    default ("Cannot add a REFERENCES column with non-NULL default
+    value"), and a fresh database must keep the same shape as a
+    migrated one — so the `addColumn folder_id … DEFAULT <root id>`
+    migration adds a plain column and `feedFolder` validates the
+    folder on every add/update instead (guards in code, like the
+    root protections). Legacy migration: create `folders` + seed
+    root **first**, then the addColumn — existing feeds land in root
+    with no backfill `UPDATE`.
   - The `(url, name, filter)` uniqueness triple is unchanged —
     folders are not part of subscription identity.
   - Guards in code (not constraints): root is unlistable,
@@ -96,6 +107,13 @@ folders, many readers call them collections).
 | Moving feeds | Via the edit dialog; folders themselves are never moved |
 | Deleting non-empty folder | Deletes the contained feeds; confirmation modal showing the feed count is mandatory; root is never deletable |
 | Ordering | Within any folder: feeds first, then subfolders, each alphabetical (no drag-reorder) |
+
+Implementation follow-ups (2026-12-21):
+
+| Question | Decision |
+|---|---|
+| Folder row click | Collapse/expand toggle (default expanded, session-only) — folders group the sidebar and are never selectable, so `listEntries` and the entries pane stay untouched |
+| `folder_id` FK clause | None: SQLite rejects `ADD COLUMN … REFERENCES` with a non-NULL default, so the store validates the target folder in code on add/update; fresh and migrated database shapes stay identical |
 
 ## Out of scope
 

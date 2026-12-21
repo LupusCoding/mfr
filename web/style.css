@@ -241,6 +241,71 @@ body {
   visibility: visible;
 }
 
+/* --- folders --- */
+
+#manage-folders-btn {
+  width: 100%;
+  margin-top: 10px;
+}
+
+/* The folder row is a column: the toggle button on top, the nested
+   children list below it. Hover highlights only the row itself, not
+   the whole subtree. */
+.folder-item {
+  display: flex;
+  flex-direction: column;
+  border-radius: 6px;
+}
+
+.folder-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.folder-btn:hover {
+  background: var(--accent-weak);
+}
+
+.folder-arrow {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+/* Folders show a dot, never a count: the number lives on the feeds
+   themselves, and the dot just says something new is inside. */
+.folder-dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* One indent step per level; the padding sits on the children list
+   so rows stay flush with their own background. */
+.folder-children {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 14px;
+}
+
 /* --- entries --- */
 
 .entry-item {
@@ -447,8 +512,8 @@ body {
   font-size: 13px;
 }
 
-.field input {
-  width: 96px;
+.field input,
+.field select {
   padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -456,9 +521,25 @@ body {
   color: var(--fg);
 }
 
+.field input {
+  width: 96px;
+}
+
+/* Selects size to their widest option; they still need the body
+   font, which the UA does not inherit. */
+.field select {
+  font: inherit;
+  max-width: 100%;
+}
+
 /* Feed modal fields hold URLs and free text; the 96px number-field
    width would truncate them. */
-#feed-modal .field input {
+#feed-modal .field input,
+#feed-modal .field select {
+  width: 65%;
+}
+
+#folders-modal .field input {
   width: 65%;
 }
 
@@ -479,4 +560,53 @@ body {
   margin: 0;
   color: var(--muted);
   font-size: 12px;
+}
+
+/* --- manage folders dialog --- */
+
+.folder-manage-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.folder-manage-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 6px;
+}
+
+.folder-manage-item:hover {
+  background: var(--accent-weak);
+}
+
+/* Subfolders indent as a whole row, so the rename input inherits
+   the position of the label it replaces. */
+.folder-manage-item.nested {
+  padding-left: 22px;
+}
+
+.folder-manage-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-rename-input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+
+.confirm-text {
+  margin: 0;
 }

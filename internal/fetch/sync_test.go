@@ -237,7 +237,7 @@ func TestSync_TitleFilter_DoesNotDeleteExistingEntries(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, fetch.NewSyncer(s, fetch.NewClient()).Sync(ctx))
 
-	require.NoError(t, s.UpdateFeed(ctx, feed.ID, "", "zzz"))
+	require.NoError(t, s.UpdateFeed(ctx, feed.ID, "", "zzz", 0))
 	require.NoError(t, fetch.NewSyncer(s, fetch.NewClient()).Sync(ctx))
 
 	entries, err := s.ListEntries(ctx, store.EntryFilter{FeedID: feed.ID})

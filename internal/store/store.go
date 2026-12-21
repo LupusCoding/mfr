@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,6 +37,9 @@ type Feed struct {
 	// window cannot flood the list with old unread entries. Zero if
 	// the feed has no dated entries yet (its full history loads).
 	Watermark time.Time
+	// FolderID is the folder holding the feed; RootFolderID for
+	// feeds the user placed nowhere ("no folder" in the dialog).
+	FolderID int64
 }
 
 // Entry is a single article within a feed.
@@ -64,6 +68,12 @@ type Store struct {
 // "filter" is quoted because it is a SQLite keyword (the FILTER clause
 // of aggregate and window functions).
 var schema = []string{
+	`CREATE TABLE IF NOT EXISTS folders (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL,
+		parent_id INTEGER REFERENCES folders(id),
+		UNIQUE(parent_id, name)
+	)`,
 	`CREATE TABLE IF NOT EXISTS feeds (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		url TEXT NOT NULL,
@@ -74,6 +84,7 @@ var schema = []string{
 		last_fetched_at INTEGER,
 		last_error TEXT NOT NULL DEFAULT '',
 		watermark INTEGER NOT NULL DEFAULT 0,
+		folder_id INTEGER NOT NULL DEFAULT 1,
 		UNIQUE(url, name, "filter")
 	)`,
 	`CREATE TABLE IF NOT EXISTS entries (
@@ -128,6 +139,11 @@ func (s *Store) setup() error {
 			return fmt.Errorf("store: migrate: %w", err)
 		}
 	}
+	// Before migrate: the folder_id column added below defaults to the
+	// root row, so it must exist by then.
+	if err := s.seedRootFolder(ctx); err != nil {
+		return err
+	}
 	return s.migrate(ctx)
 }
 
@@ -148,9 +164,17 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err := s.addColumn(ctx, "entries", "starred", `starred INTEGER NOT NULL DEFAULT 0`, ""); err != nil {
 		return err
 	}
-	// Last: rebuildFeeds copies the watermark column, so it has to
-	// exist by then. Fresh databases already have the final feeds
-	// shape and skip the rebuild entirely.
+	// folder_id has no REFERENCES clause: SQLite refuses to add one
+	// later ("Cannot add a REFERENCES column with non-NULL default"),
+	// and a fresh database must keep the same shape as a migrated
+	// one. The store guards the reference in code instead.
+	if err := s.addColumn(ctx, "feeds", "folder_id",
+		`folder_id INTEGER NOT NULL DEFAULT `+strconv.FormatInt(RootFolderID, 10), ""); err != nil {
+		return err
+	}
+	// Last: rebuildFeeds copies the watermark and folder_id columns,
+	// so they have to exist by then. Fresh databases already have the
+	// final feeds shape and skip the rebuild entirely.
 	return s.rebuildFeeds(ctx)
 }
 
@@ -204,12 +228,13 @@ func (s *Store) rebuildFeedsTx(ctx context.Context) error {
 			last_fetched_at INTEGER,
 			last_error TEXT NOT NULL DEFAULT '',
 			watermark INTEGER NOT NULL DEFAULT 0,
+			folder_id INTEGER NOT NULL DEFAULT 1,
 			UNIQUE(url, name, "filter")
 		)`,
 		`INSERT INTO feeds_migrated (id, url, name, "filter", title, site_url,
-			last_fetched_at, last_error, watermark)
+			last_fetched_at, last_error, watermark, folder_id)
 			SELECT id, url, '', '', title, site_url,
-			last_fetched_at, last_error, watermark FROM feeds`,
+			last_fetched_at, last_error, watermark, folder_id FROM feeds`,
 		`DROP TABLE feeds`,
 		`ALTER TABLE feeds_migrated RENAME TO feeds`,
 	} {
