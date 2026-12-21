@@ -27,7 +27,7 @@ users at ("there's a new step for that").
 
 | # | id | Covers |
 |---|---|---|
-| 1 | `layout` | The three panes and header buttons; sidebar details — unread badge, error underline (hover for the error), display-name fallback; the **All feeds** view |
+| 1 | `layout` | The three panes and header buttons; sidebar details — unread badge, error ⚠ marker (hover for the error), display-name fallback; the **All feeds** view |
 | 2 | `add-feed` | The add/edit dialog end to end: **URL, display name, title filter**; offers to add the example feed; `Esc` closes dialogs |
 | 3 | `navigation` | Moving through the list: `j`/`k` move, open and mark read; clicking entries |
 | 4 | `reader-actions` | Reader toolbar buttons — star (`s`), mark unread/read (`m`) — **and sync**: ↻ button, background sync, *Last synced* indicator, sync toast (`r`) |
@@ -56,7 +56,7 @@ functionality (`j`/`k` in navigation, `m`/`s`/`r` in reader-actions,
   inserted by a new `addExampleFeed` bridge method. Its URL uses a
   non-`http(s)` scheme, and the syncer gains a guard to **skip
   non-http(s) feeds** — otherwise every sync would record an error
-  on it (underlined sidebar row). Dates are set relative to
+  on it (⚠ on its sidebar row). Dates are set relative to
   insertion time so retention never prunes it mid-tour.
 - **Tour mechanics**: plain vanilla JS (AGENTS.md: no framework, no
   npm) — a positioned spotlight element plus a callout box, reusing

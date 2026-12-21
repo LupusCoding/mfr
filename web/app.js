@@ -158,15 +158,23 @@ function folderUnreadSet() {
 function feedRow(feed) {
   const li = document.createElement('li');
   li.className = 'feed-item' + (feed.id === state.feedId ? ' selected' : '');
-  if (feed.lastError) {
-    li.classList.add('feed-error');
-    li.title = feed.lastError;
-  }
 
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'feed-btn';
   btn.addEventListener('click', () => selectFeed(feed.id));
+
+  // A failed feed gets a warning mark and a muted name — no
+  // underline, which would read as a hyperlink. The row's tooltip
+  // carries the error text itself.
+  if (feed.lastError) {
+    li.classList.add('feed-error');
+    li.title = feed.lastError;
+    const mark = document.createElement('span');
+    mark.className = 'feed-error-mark';
+    mark.textContent = '\u26A0';
+    btn.appendChild(mark);
+  }
 
   const name = document.createElement('span');
   name.className = 'feed-name';

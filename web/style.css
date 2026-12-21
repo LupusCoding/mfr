@@ -210,9 +210,11 @@ body {
   white-space: nowrap;
 }
 
+/* A failed feed reads as broken, not as a link: muted name,⚠ mark
+   in front of it (no underline — that mimics a hyperlink), error
+   text in the row's tooltip. */
 .feed-item.feed-error .feed-name {
   color: var(--muted);
-  text-decoration: underline dotted;
 }
 
 .feed-unread {

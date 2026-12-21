@@ -43,8 +43,8 @@ Three panes plus a header:
 
 The ✎ button on a feed row reopens the same dialog for that feed, ✕
 removes the feed together with its entries. Rows show an unread badge,
-and a feed whose last sync failed gets an underlined name (hover it
-for the error).
+and a feed whose last sync failed gets a ⚠ in front of a muted name
+(hover the row for the error).
 
 The same URL may be subscribed several times with different names or
 filters — each subscription keeps its own entries and read state. Only
