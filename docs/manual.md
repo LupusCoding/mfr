@@ -166,3 +166,8 @@ than `localStorage`.
 - **Language** — the UI is English-only for v1; translation
   infrastructure is a post-v1 concept
   ([concepts/i18n-languages.md](concepts/i18n-languages.md)).
+- **Cloudflare-protected feeds** — sites behind Cloudflare's bot
+  challenge (cults3d.com, for example) answer every non-browser
+  client with 403; a real browser passes because it solves the
+  challenge. MFR reports these feeds as "blocked by Cloudflare bot
+  protection" — no user-agent or header change can get around it.
