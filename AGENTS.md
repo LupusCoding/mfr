@@ -67,9 +67,18 @@ SOLID and clean code are prerequisites, not aspirations.
 - Every feature is implemented on its own branch cut from `develop`:
   `feature/<kebab-case>` — e.g. `feature/json-feed`,
   `feature/folders`.
-- A bug found while testing a `feature/*` branch is fixed **on that
-  same branch** (commit or cherry-pick it there) — never spun off
-  into a second branch. One feature, one branch.
+- A `feature/*` branch always belongs to exactly one approved
+  feature concept (`docs/concepts/`): one concept, one branch.
+- **Where a bug gets fixed**:
+  - found while a `feature/*` is in progress → on **that feature
+    branch** (the default; never a side branch);
+  - found on `develop` or `main` → `bugfix/<kebab-case>` cut from
+    `develop`;
+  - the keyword **hotfix** in the user's request →
+    `hotfix/<kebab-case>` cut from `main` instead of `develop`;
+  - the user may explicitly request a `bugfix/*` for a
+    feature-branch bug — a per-bugfix decision; without that
+    instruction the defaults above apply.
 - **Agents never merge** into `develop` or `main` — no
   `git merge`, no fast-forwards, no rebases onto them. Merging is
   the user's job; an agent finishes a feature by reporting that its
