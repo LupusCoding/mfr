@@ -22,9 +22,14 @@ popup per feed.
   triggered containing **one line per alerting feed with its new-post
   count**. Feeds without alerting, and feeds with zero new posts,
   are never listed. No new posts in alerting feeds → no message.
-- **Delivery splits by window focus**: focused → the existing
-  in-app toast, unchanged; unfocused → a **native OS notification**
-  with the same content (never both).
+- **Delivery**: the in-app toast is **unchanged** — it keeps
+  showing only "Sync complete" (and the failure toast on error),
+  never a list or counts. The alert message (one line per feed with
+  its count) is delivered **exclusively as a native OS
+  notification, and only while the window is unfocused** — when the
+  app is in front, the new posts are visible in the list anyway.
+  Focused → no alert message at all; unfocused → native
+  notification. Never both, never in-app.
 
 ## Design notes
 
@@ -48,18 +53,19 @@ popup per feed.
   are therefore never alerted — the watermark has already moved
   (accepted, that is what "not after manual sync" means).
 - **Focus decision lives in JS**: on a `sync-done` event with
-  alerts, `app.js` checks `document.hasFocus()` — toast via the
-  existing `toast()` when focused, else call the new bridge method
+  alerts, `app.js` checks `document.hasFocus()` — focused: do
+  nothing extra (the existing "Sync complete" toast fires exactly as
+  today); unfocused: call the new bridge method
   **`notifyNative(title, body)`**. The JS builds both strings from
   `t()` keys, so Go carries no translatable text. `api.New` gains an
   injected `notifyNative func(title, body string) error` (nil-safe,
   same pattern as `openExternal`); `cmd/mfr` wires the platform
   implementation.
-- **Toast content**: one toast per sync; the alert lines replace the
-  plain "sync complete" toast for that run (the alert implies the
-  sync finished). With `alerts` present but a sync **error**, the
-  existing failure toast wins and the alert is dropped for that run
-  — the next auto-sync reports its own.
+- **No alert content ever reaches the in-app toast**: the toast
+  pipeline (`toast()`, `sync.done`, `sync.failed`) is untouched. On
+  a sync **error** the alert is dropped for that run — the failure
+  toast is in-app only, unchanged — and the next auto-sync reports
+  its own.
 - **Schema**: `feeds.alert INTEGER NOT NULL DEFAULT 0` — a plain
   additive `ALTER TABLE ADD COLUMN`, **no `rebuildFeeds` and no
   uniqueness change**: unlike `filter_content`, alerting does not
@@ -83,8 +89,9 @@ popup per feed.
 | Granularity | Exactly one message per sync, one line per feed with its count |
 | Which feeds | `alert = 1` and at least one new post this run; others never listed |
 | Counted posts | Newly inserted guids stored unread — no filter/watermark/backfill rows |
-| Delivery | Focused → existing in-app toast; unfocused → native OS notification; never both |
-| Message priority | Sync error → existing failure toast, alert dropped that run; alert otherwise replaces the plain sync-done toast |
+| Delivery | Native OS notification only, and only while unfocused; focused → no alert message |
+| In-app toast | Unchanged — always only "Sync complete"/failure, never alert content |
+| Message priority | Sync error → failure toast as today, alert dropped that run |
 | Schema | Additive `alert` column; no uniqueness/rebuild (notification preference, not identity) |
 | Dependency | `gen2brain/beeep` (proposed with this concept) via injected func, wired in `cmd/mfr` |
 

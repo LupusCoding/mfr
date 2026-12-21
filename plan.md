@@ -283,10 +283,11 @@ priority list in docs/concepts/README.md.
     message lists each alerting feed with its count of newly
     inserted unread rows (filter/watermark/backfill rows never
     count): `Sync` returns a report carried only by `OnSync` into an
-    `alerts` array on the `sync-done` payload; JS shows the
-    existing in-app toast when focused, otherwise calls the new
+    `alerts` array on the `sync-done` payload; JS calls the new
     `notifyNative` bridge (injected func, `gen2brain/beeep` wired in
-    `cmd/mfr`). Additive `alert` column — no uniqueness change.
+    `cmd/mfr`) only while the window is unfocused — the in-app toast
+    stays unchanged (never shows alert content). Additive `alert`
+    column — no uniqueness change.
     Details: docs/concepts/feed-alert.md
 
 ## Quality gates (from AGENTS.md)
