@@ -143,6 +143,21 @@ body {
   padding-top: 8px;
 }
 
+/* The posts heading and the sync-error line form one sticky unit.
+   It must sit above the list: entry rows are positioned elements
+   and paint in DOM order, so without the z-index they cover this
+   background and the pane reads as transparent. The 75% panel
+   background keeps the text readable while letting the list show
+   faintly beneath; the solid line is the fallback for engines
+   without color-mix. */
+.entries-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
+  background: color-mix(in srgb, var(--panel) 75%, transparent);
+}
+
 .pane-heading {
   margin: 0;
   padding: 4px 12px 8px;
@@ -151,9 +166,6 @@ body {
   color: var(--muted);
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  position: sticky;
-  top: 0;
-  background: var(--panel);
 }
 
 /* Why the open feed's last sync failed: quieter than the heading,
