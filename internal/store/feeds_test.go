@@ -90,7 +90,7 @@ func TestUpdateFeed_RoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, s.UpdateFeedMeta(ctx, feed.ID, "Feed title", "https://example.com"))
 
-	require.NoError(t, s.UpdateFeed(ctx, feed.ID, "Renamed", "golang"))
+	require.NoError(t, s.UpdateFeed(ctx, feed.ID, "Renamed", "golang", 0))
 
 	got, err := s.GetFeed(ctx, feed.ID)
 	require.NoError(t, err)
@@ -101,7 +101,7 @@ func TestUpdateFeed_RoundTrip(t *testing.T) {
 }
 
 func TestUpdateFeed_UnknownID_ErrNotFound(t *testing.T) {
-	err := newTestStore(t).UpdateFeed(context.Background(), 999, "x", "y")
+	err := newTestStore(t).UpdateFeed(context.Background(), 999, "x", "y", 0)
 	require.ErrorIs(t, err, store.ErrNotFound)
 }
 
@@ -116,7 +116,7 @@ func TestUpdateFeed_DuplicateSubscription_ErrFeedExists(t *testing.T) {
 
 	// Renaming the second to match the first would make the
 	// (url, name, filter) triples identical.
-	err = s.UpdateFeed(ctx, second.ID, "News", "")
+	err = s.UpdateFeed(ctx, second.ID, "News", "", 0)
 	require.ErrorIs(t, err, store.ErrFeedExists)
 }
 

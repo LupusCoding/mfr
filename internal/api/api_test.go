@@ -33,9 +33,11 @@ type fakeRepo struct {
 	addedSite     string
 	addedName     string
 	addedFilter   string
+	addedFolders  []int64 // one per AddFeed call, in order
 	updatedID     int64
 	updatedName   string
 	updatedFilter string
+	updatedFolder int64
 	updateErr     error
 	deletedID     int64
 	gotFilter     store.EntryFilter
@@ -44,6 +46,27 @@ type fakeRepo struct {
 	starredID     int64
 	starred       bool
 	exists        map[string]bool // URLs whose AddFeed fails with ErrFeedExists
+
+	folders         []store.Folder
+	folderErr       error
+	createdFolders  []folderCall // one per CreateFolder call, in order
+	nextFolderID    int64        // CreateFolder hands out 1, 2, ...
+	createFolderErr error
+	renamedID       int64
+	renamedName     string
+	renameFolderErr error
+	deletedFolderID int64
+	deletedFeeds    int64
+	deleteFolderErr error
+	countedID       int64
+	countedFeeds    int64
+	countFolderErr  error
+}
+
+// folderCall records one CreateFolder invocation.
+type folderCall struct {
+	parent int64
+	name   string
 }
 
 func (f *fakeRepo) ListFeeds(context.Context) ([]store.Feed, error) {
@@ -57,6 +80,7 @@ func (f *fakeRepo) UnreadCounts(context.Context) (map[int64]int, error) {
 func (f *fakeRepo) AddFeed(_ context.Context, d store.FeedDraft) (*store.Feed, error) {
 	f.addedURL, f.addedTitle, f.addedSite = d.URL, d.Title, d.SiteURL
 	f.addedName, f.addedFilter = d.Name, d.Filter
+	f.addedFolders = append(f.addedFolders, d.FolderID)
 	if f.addErr != nil {
 		return nil, f.addErr
 	}
@@ -65,18 +89,46 @@ func (f *fakeRepo) AddFeed(_ context.Context, d store.FeedDraft) (*store.Feed, e
 	}
 	return &store.Feed{
 		ID: 42, URL: d.URL, Title: d.Title, SiteURL: d.SiteURL,
-		Name: d.Name, Filter: d.Filter,
+		Name: d.Name, Filter: d.Filter, FolderID: d.FolderID,
 	}, nil
 }
 
-func (f *fakeRepo) UpdateFeed(_ context.Context, id int64, name, filter string) error {
-	f.updatedID, f.updatedName, f.updatedFilter = id, name, filter
+func (f *fakeRepo) UpdateFeed(_ context.Context, id int64, name, filter string, folderID int64) error {
+	f.updatedID, f.updatedName, f.updatedFilter, f.updatedFolder = id, name, filter, folderID
 	return f.updateErr
 }
 
 func (f *fakeRepo) DeleteFeed(_ context.Context, id int64) error {
 	f.deletedID = id
 	return nil
+}
+
+func (f *fakeRepo) ListFolders(context.Context) ([]store.Folder, error) {
+	return f.folders, f.folderErr
+}
+
+func (f *fakeRepo) CreateFolder(_ context.Context, parentID int64, name string) (*store.Folder, error) {
+	f.createdFolders = append(f.createdFolders, folderCall{parent: parentID, name: name})
+	if f.createFolderErr != nil {
+		return nil, f.createFolderErr
+	}
+	f.nextFolderID++
+	return &store.Folder{ID: f.nextFolderID, ParentID: parentID, Name: name}, nil
+}
+
+func (f *fakeRepo) RenameFolder(_ context.Context, id int64, name string) error {
+	f.renamedID, f.renamedName = id, name
+	return f.renameFolderErr
+}
+
+func (f *fakeRepo) DeleteFolder(_ context.Context, id int64) (int64, error) {
+	f.deletedFolderID = id
+	return f.deletedFeeds, f.deleteFolderErr
+}
+
+func (f *fakeRepo) CountFolderFeeds(_ context.Context, id int64) (int64, error) {
+	f.countedID = id
+	return f.countedFeeds, f.countFolderErr
 }
 
 func (f *fakeRepo) ListEntries(_ context.Context, filter store.EntryFilter) ([]store.Entry, error) {
@@ -143,8 +195,8 @@ func TestDispatch_ListFeeds_MergesUnreadCounts(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{
 		"feeds": [
-			{"id": 1, "url": "https://a.example/feed", "name": "Custom", "filter": "go", "title": "A", "siteUrl": "https://a.example", "unread": 0},
-			{"id": 2, "url": "https://b.example/feed", "title": "", "lastFetchedAt": "2024-05-01T12:00:00Z", "lastError": "503 Service Unavailable", "unread": 5}
+			{"id": 1, "url": "https://a.example/feed", "name": "Custom", "filter": "go", "title": "A", "siteUrl": "https://a.example", "unread": 0, "folderId": 0},
+			{"id": 2, "url": "https://b.example/feed", "title": "", "lastFetchedAt": "2024-05-01T12:00:00Z", "lastError": "503 Service Unavailable", "unread": 5, "folderId": 0}
 		]
 	}`, mustJSON(t, res))
 }
@@ -272,13 +324,14 @@ func TestDispatch_AddFeed_PassesSettings(t *testing.T) {
 	repo := &fakeRepo{}
 	a := api.New(context.Background(), repo, nil, nil, nil, nil)
 
-	res, err := dispatch(t, a, "addFeed", "https://new.example/feed", "Go blog", "golang")
+	res, err := dispatch(t, a, "addFeed", "https://new.example/feed", "Go blog", "golang", int64(3))
 	require.NoError(t, err)
 	assert.Equal(t, "https://new.example/feed", repo.addedURL)
 	assert.Equal(t, "Go blog", repo.addedName)
 	assert.Equal(t, "golang", repo.addedFilter)
+	assert.Equal(t, []int64{3}, repo.addedFolders, "the folder id must reach the store")
 	assert.JSONEq(t, `{"feed": {"id": 42, "url": "https://new.example/feed",
-		"name": "Go blog", "filter": "golang", "title": "", "unread": 0}}`, mustJSON(t, res))
+		"name": "Go blog", "filter": "golang", "title": "", "unread": 0, "folderId": 3}}`, mustJSON(t, res))
 }
 
 // The UI explains a duplicate subscription by matching the error
@@ -288,30 +341,31 @@ func TestDispatch_AddFeed_Duplicate_ErrorMessageRecognizableByUI(t *testing.T) {
 	repo := &fakeRepo{exists: map[string]bool{"https://dup.example/feed": true}}
 	a := api.New(context.Background(), repo, nil, nil, nil, nil)
 
-	_, err := dispatch(t, a, "addFeed", "https://dup.example/feed", "", "")
+	_, err := dispatch(t, a, "addFeed", "https://dup.example/feed", "", "", int64(1))
 
 	require.ErrorIs(t, err, store.ErrFeedExists)
 	assert.Contains(t, err.Error(), "feed already exists",
 		"web/app.js matches this phrase to show the duplicate toast")
 }
 
-func TestDispatch_UpdateFeed_PassesIDNameFilter(t *testing.T) {
+func TestDispatch_UpdateFeed_PassesIDNameFilterFolder(t *testing.T) {
 	repo := &fakeRepo{}
 	a := api.New(context.Background(), repo, nil, nil, nil, nil)
 
-	res, err := dispatch(t, a, "updateFeed", int64(7), "Renamed", "golang")
+	res, err := dispatch(t, a, "updateFeed", int64(7), "Renamed", "golang", int64(4))
 	require.NoError(t, err)
 	assert.Nil(t, res)
 	assert.Equal(t, int64(7), repo.updatedID)
 	assert.Equal(t, "Renamed", repo.updatedName)
 	assert.Equal(t, "golang", repo.updatedFilter)
+	assert.Equal(t, int64(4), repo.updatedFolder, "the folder id must reach the store")
 }
 
 func TestDispatch_UpdateFeed_StoreError_Propagates(t *testing.T) {
 	want := store.ErrFeedExists
 	a := api.New(context.Background(), &fakeRepo{updateErr: want}, nil, nil, nil, nil)
 
-	_, err := dispatch(t, a, "updateFeed", int64(7), "x", "")
+	_, err := dispatch(t, a, "updateFeed", int64(7), "x", "", int64(1))
 
 	require.ErrorIs(t, err, want)
 }

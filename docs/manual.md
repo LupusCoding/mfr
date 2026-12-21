@@ -43,12 +43,40 @@ Three panes plus a header:
 
 The ✎ button on a feed row reopens the same dialog for that feed, ✕
 removes the feed together with its entries. Rows show an unread badge,
-and a feed whose last sync failed gets an underlined name (hover it
-for the error).
+and a feed whose last sync failed gets a ⚠ in front of a muted name
+(hover the row for the error).
 
 The same URL may be subscribed several times with different names or
 filters — each subscription keeps its own entries and read state. Only
 an exact (URL, name, filter) duplicate is rejected.
+
+## Folders
+
+The sidebar groups feeds around folders: folderless feeds sit at the
+top, folders follow alphabetically, and inside a folder come its
+feeds first, then its subfolders — each alphabetically. A folder row
+shows a dot when anything inside it (or in one of its subfolders) is
+unread. Clicking a folder row collapses or expands it — folders are
+pure grouping, so clicking never changes the entry list — and the
+collapsed state lasts until the app closes.
+
+Folders nest one level: a folder holds feeds and, optionally,
+subfolders; subfolders hold feeds only.
+
+- **Choosing a folder** — the Add feed and Edit feed dialogs have a
+  **Folder** dropdown; *No folder* puts the feed at the sidebar top.
+  The ✎ dialog also moves an existing feed between folders.
+- **Manage folders** (button under the sidebar list) creates,
+  renames, and deletes folders. Creating asks for a name and a
+  location (top level or an existing folder); renaming happens
+  inline in the list.
+- **Deleting** a folder deletes its feeds too — including feeds in
+  subfolders — after a confirmation that shows how many feeds go
+  away. Entries follow their feeds.
+
+OPML import creates the folders its outlines name (two levels deep
+at most), and export nests feeds under folder outlines, so a round
+trip keeps the grouping.
 
 ## Reading
 
@@ -60,6 +88,9 @@ reader toolbar holds:
 - **Mark unread / Mark read** — manual read-state toggle.
 - **↗** — open the original article in the default browser (inert if
   the entry has no link).
+
+A feed whose last sync failed shows the reason below the posts
+heading — "⚠ Sync failed: …" — until a sync succeeds again.
 
 Links inside an article also open in the default browser — never
 inside the window. Only `http`/`https` links are handed over.
@@ -138,3 +169,8 @@ than `localStorage`.
 - **Language** — the UI is English-only for v1; translation
   infrastructure is a post-v1 concept
   ([concepts/i18n-languages.md](concepts/i18n-languages.md)).
+- **Cloudflare-protected feeds** — sites behind Cloudflare's bot
+  challenge (cults3d.com, for example) answer every non-browser
+  client with 403; a real browser passes because it solves the
+  challenge. MFR reports these feeds as "blocked by Cloudflare bot
+  protection" — no user-agent or header change can get around it.

@@ -18,6 +18,9 @@ type feedJSON struct {
 	LastFetchedAt string `json:"lastFetchedAt,omitempty"`
 	LastError     string `json:"lastError,omitempty"`
 	Unread        int    `json:"unread"`
+	// FolderID is the containing folder; the UI compares it against
+	// listFolders' rootId for feeds placed nowhere.
+	FolderID int64 `json:"folderId"`
 }
 
 type listFeedsResponse struct {
@@ -38,6 +41,7 @@ func newFeedJSON(f store.Feed, unread int) feedJSON {
 		SiteURL:   f.SiteURL,
 		LastError: f.LastError,
 		Unread:    unread,
+		FolderID:  f.FolderID,
 	}
 	if !f.LastFetchedAt.IsZero() {
 		out.LastFetchedAt = f.LastFetchedAt.Format(time.RFC3339)
@@ -61,20 +65,23 @@ func (a *API) listFeeds() (any, error) {
 	return out, nil
 }
 
-func (a *API) addFeed(url, name, filter string) (any, error) {
-	feed, err := a.repo.AddFeed(a.ctx, store.FeedDraft{URL: url, Name: name, Filter: filter})
+func (a *API) addFeed(url, name, filter string, folderID int64) (any, error) {
+	feed, err := a.repo.AddFeed(a.ctx, store.FeedDraft{
+		URL: url, Name: name, Filter: filter, FolderID: folderID,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("api: add feed: %w", err)
 	}
 	return addFeedResponse{Feed: newFeedJSON(*feed, 0)}, nil
 }
 
-// updateFeed applies the pencil-modal save: name and filter only —
-// the URL stays with the subscription because its watermark and read
-// state belong to it. A duplicate (url, name, filter) propagates as
-// ErrFeedExists; the UI recognizes the message to explain it.
-func (a *API) updateFeed(id int64, name, filter string) (any, error) {
-	if err := a.repo.UpdateFeed(a.ctx, id, name, filter); err != nil {
+// updateFeed applies the pencil-modal save: name, filter, and folder
+// only — the URL stays with the subscription because its watermark
+// and read state belong to it. A duplicate (url, name, filter)
+// propagates as ErrFeedExists; the UI recognizes the message to
+// explain it.
+func (a *API) updateFeed(id int64, name, filter string, folderID int64) (any, error) {
+	if err := a.repo.UpdateFeed(a.ctx, id, name, filter, folderID); err != nil {
 		return nil, fmt.Errorf("api: update feed: %w", err)
 	}
 	return nil, nil

@@ -98,7 +98,7 @@ popup per feed.
 ## Out of scope
 
 - Per-entry or per-category alerting rules, keywords, or sounds.
-- Alerting on fetch *errors* (the sidebar error underline covers
+- Alerting on fetch *errors* (the sidebar error marker covers
   that).
 - Notifying while the app is closed — the scheduler only runs with
   the app.

@@ -101,6 +101,27 @@ func TestClientFetch_NonOKStatus_Errors(t *testing.T) {
 	_, err := fetch.NewClient().Fetch(context.Background(), srv.URL)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "404")
+	assert.NotContains(t, err.Error(), "Cloudflare", "a plain error is not blamed on Cloudflare")
+}
+
+func TestClientFetch_CloudflareMitigation_ReportsBlockedByCloudflare(t *testing.T) {
+	// Cloudflare serves either value depending on its configuration;
+	// both mean the response was a bot challenge, not a missing page.
+	tests := map[string]string{"challenge": "challenge", "block": "block"}
+	for name, mitigation := range tests {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("cf-mitigated", mitigation)
+				http.Error(w, "Just a moment...", http.StatusForbidden)
+			}))
+			t.Cleanup(srv.Close)
+
+			_, err := fetch.NewClient().Fetch(context.Background(), srv.URL)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "blocked by Cloudflare bot protection")
+			assert.Contains(t, err.Error(), srv.URL, "error identifies the feed")
+		})
+	}
 }
 
 func TestClientFetch_UnreachableServer_Errors(t *testing.T) {
