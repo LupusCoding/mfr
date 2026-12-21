@@ -179,6 +179,10 @@ Milestones 13+ come from docs/concepts/: their numbers are **stable
 identifiers** (never renumbered) — the living build order is the
 priority list in docs/concepts/README.md.
 
+**Version 1.1.0 scope** (decided 2026-12-21): folders (14), mark
+feed as read (16), content-aware filter (17), full-text search
+(draft — FTS5 spike first); built in that order.
+
 0. **Docs** — `AGENTS.md` with approved content ✅
 1. **Skeleton** — `go mod init github.com/lupuscoding/mfr`, empty webview window opens ✅
 2. **Store** — schema + CRUD (feeds, entries, read state) ✅

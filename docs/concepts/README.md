@@ -45,16 +45,23 @@ Milestone numbers in plan.md are **stable identifiers**: they record
 when a concept was planned and never move — renumbering would churn
 history and force a justification for what is only a priority
 change. This list is the living build order; edit it freely as
-priorities move, no ceremony needed:
+priorities move, no ceremony needed.
+
+**Version 1.1.0** (decided 2026-12-21):
 
 1. **Folders** (milestone 14)
 2. **Mark feed as read** (16)
-3. **Multiple languages — infrastructure** (15)
-4. **Content-aware filter** (17)
-5. **JSON Feed** (13)
-6. **App tour** (18)
-7. **Version hint** (19)
-8. **Feed alerts** (20)
+3. **Content-aware filter** (17)
+4. **Full-text search** (draft) — blocked on the FTS5 spike; the
+   spike comes first, then the concept is approved and numbered
+
+**After 1.1.0** (order open):
+
+5. **Multiple languages — infrastructure** (15)
+6. **JSON Feed** (13)
+7. **App tour** (18)
+8. **Version hint** (19)
+9. **Feed alerts** (20)
 
 The only technical constraint, already satisfied by this order:
 content-filter's uniqueness rebuild (`rebuildFeeds`) must copy
