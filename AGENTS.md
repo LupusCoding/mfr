@@ -67,6 +67,9 @@ SOLID and clean code are prerequisites, not aspirations.
 - Every feature is implemented on its own branch cut from `develop`:
   `feature/<kebab-case>` — e.g. `feature/json-feed`,
   `feature/folders`.
+- A bug found while testing a `feature/*` branch is fixed **on that
+  same branch** (commit or cherry-pick it there) — never spun off
+  into a second branch. One feature, one branch.
 - **Agents never merge** into `develop` or `main` — no
   `git merge`, no fast-forwards, no rebases onto them. Merging is
   the user's job; an agent finishes a feature by reporting that its
