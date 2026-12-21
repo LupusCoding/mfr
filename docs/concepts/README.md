@@ -29,6 +29,7 @@ Each file uses the same skeleton:
 | Content-aware feed filter | [content-filter.md](content-filter.md) | approved — milestone 17 |
 | App tour | [app-tour.md](app-tour.md) | approved — milestone 18 |
 | Version hint | [version-hint.md](version-hint.md) | approved — milestone 19 |
+| Feed alerts | [feed-alert.md](feed-alert.md) | approved — milestone 20 |
 | Check for updates | [check-for-updates.md](check-for-updates.md) | draft — awaiting spec (incl. update process) |
 | Full-text search | [full-text-search.md](full-text-search.md) | draft — pending the FTS5 spike |
 | Full-text fetch (readability) | [readability.md](readability.md) | draft |
@@ -53,6 +54,7 @@ priorities move, no ceremony needed:
 5. **JSON Feed** (13)
 6. **App tour** (18)
 7. **Version hint** (19)
+8. **Feed alerts** (20)
 
 The only technical constraint, already satisfied by this order:
 content-filter's uniqueness rebuild (`rebuildFeeds`) must copy
