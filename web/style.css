@@ -156,6 +156,16 @@ body {
   background: var(--panel);
 }
 
+/* Why the open feed's last sync failed: quieter than the heading,
+   and it wraps long reasons instead of pushing the list sideways. */
+.entries-error {
+  margin: 0;
+  padding: 0 12px 8px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
 .empty {
   margin: 16px 12px;
   color: var(--muted);

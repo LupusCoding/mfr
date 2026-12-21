@@ -272,10 +272,34 @@ function renderFeeds() {
   document.getElementById('feeds-empty').hidden = state.feeds.length > 0;
 }
 
+// errorReason trims the redundant "fetch: <url>: " prefix from a
+// stored error: inside the feed's own list the URL already sits in
+// the heading. Anything else is shown as stored.
+function errorReason(feed) {
+  const prefix = 'fetch: ' + feed.url + ': ';
+  return feed.lastError.indexOf(prefix) === 0
+    ? feed.lastError.slice(prefix.length)
+    : feed.lastError;
+}
+
+// renderSyncError states why the open feed's last sync failed,
+// right under the heading. It reads feed.lastError, so the store
+// clearing the error on a successful sync hides the line again —
+// no extra plumbing; the sidebar hover tooltip keeps the raw text.
+function renderSyncError(feed) {
+  const box = document.getElementById('entries-error');
+  const reason = feed && feed.lastError;
+  box.hidden = !reason;
+  if (reason) {
+    box.textContent = '\u26A0 ' + t('sync.failed') + ': ' + errorReason(feed);
+  }
+}
+
 function renderEntries() {
   const heading = document.getElementById('entries-heading');
   const active = state.feeds.find((f) => f.id === state.feedId);
   heading.textContent = state.feedId === 0 ? t('feeds.all') : displayName(active);
+  renderSyncError(active);
 
   const list = document.getElementById('entry-list');
   list.textContent = '';

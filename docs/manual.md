@@ -89,6 +89,9 @@ reader toolbar holds:
 - **↗** — open the original article in the default browser (inert if
   the entry has no link).
 
+A feed whose last sync failed shows the reason below the posts
+heading — "⚠ Sync failed: …" — until a sync succeeds again.
+
 Links inside an article also open in the default browser — never
 inside the window. Only `http`/`https` links are handed over.
 
