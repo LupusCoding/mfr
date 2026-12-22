@@ -534,11 +534,16 @@ body {
 .modal-actions {
   display: flex;
   justify-content: flex-end;
+  gap: 8px;
+  /* The action row is fenced off from the content above it — form
+     fields, notes, the folder list — by a hairline, so Save/Cancel
+     read as a footer rather than another field. */
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
 }
 
 .modal-actions-start {
   justify-content: flex-start;
-  gap: 8px;
 }
 
 /* Modal forms stack as blocks: rows are spaced only by their line
