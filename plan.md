@@ -180,8 +180,8 @@ identifiers** (never renumbered) — the living build order is the
 priority list in docs/concepts/README.md.
 
 **Version 1.1.0 scope** (decided 2026-12-21): folders (14), mark
-feed as read (16), content-aware filter (17), full-text search
-(draft — FTS5 spike first); built in that order.
+feed as read (16), content-aware filter (17), full-text search (21);
+built in that order.
 
 0. **Docs** — `AGENTS.md` with approved content ✅
 1. **Skeleton** — `go mod init github.com/lupuscoding/mfr`, empty webview window opens ✅
@@ -293,6 +293,18 @@ feed as read (16), content-aware filter (17), full-text search
     stays unchanged (never shows alert content). Additive `alert`
     column — no uniqueness change.
     Details: docs/concepts/feed-alert.md
+21. **Full-text search** — a persistent search box atop the entry
+    list (`/` focuses it, `Esc` clears) filters the **current view**
+    by title and body text: FTS5 (`entries_fts`, rowid =
+    `entries.id`, unicode61), each query term quoted with a prefix
+    wildcard and ANDed, diacritics folded, results in normal
+    newest-first order, min 2 chars + 150 ms debounce. Index written
+    beside the entry upsert (`RETURNING id`, same tx — re-syncs
+    refresh it), kept consistent by an `AFTER DELETE` trigger (rowid
+    reuse would otherwise orphan wrong matches), backfilled on open
+    via `store.StripHTML` (shared with the content filter). No new
+    dependency, no schema column on `entries`. Details:
+    docs/concepts/full-text-search.md
 
 ## Quality gates (from AGENTS.md)
 

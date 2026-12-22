@@ -31,7 +31,7 @@ Each file uses the same skeleton:
 | Version hint | [version-hint.md](version-hint.md) | approved — milestone 19 |
 | Feed alerts | [feed-alert.md](feed-alert.md) | approved — milestone 20 |
 | Check for updates | [check-for-updates.md](check-for-updates.md) | draft — awaiting spec (incl. update process) |
-| Full-text search | [full-text-search.md](full-text-search.md) | draft — pending the FTS5 spike |
+| Full-text search | [full-text-search.md](full-text-search.md) | approved — milestone 21 |
 | Full-text fetch (readability) | [readability.md](readability.md) | draft |
 
 **Awaiting spec** (user will detail these one-by-one): "new
@@ -52,8 +52,8 @@ priorities move, no ceremony needed.
 1. **Folders** (milestone 14) ✅
 2. **Mark feed as read** (16) ✅
 3. **Content-aware filter** (17) ✅
-4. **Full-text search** (draft) — blocked on the FTS5 spike; the
-   spike comes first, then the concept is approved and numbered
+4. **Full-text search** (21) — FTS5 spike verified (modernc bundles
+   `ENABLE_FTS5`); concept approved with decisions
 
 **After 1.1.0** (order open):
 
