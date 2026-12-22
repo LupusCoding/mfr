@@ -22,7 +22,9 @@ type repository interface {
 	ListFeeds(ctx context.Context) ([]store.Feed, error)
 	UnreadCounts(ctx context.Context) (map[int64]int, error)
 	AddFeed(ctx context.Context, d store.FeedDraft) (*store.Feed, error)
-	UpdateFeed(ctx context.Context, id int64, name, filter string, folderID int64) error
+	// UpdateFeed writes name, filter, folder and the content-match
+	// flag of an existing subscription.
+	UpdateFeed(ctx context.Context, id int64, name, filter string, folderID int64, filterContent bool) error
 	DeleteFeed(ctx context.Context, id int64) error
 	ListFolders(ctx context.Context) ([]store.Folder, error)
 	CreateFolder(ctx context.Context, parentID int64, name string) (*store.Folder, error)
@@ -108,6 +110,7 @@ func (a *API) Dispatch(method string, args ...json.RawMessage) (any, error) {
 	case "addFeed":
 		var url, name, filter string
 		var folderID int64
+		var filterContent bool
 		if err := decodeArg(args, 0, &url); err != nil {
 			return nil, err
 		}
@@ -120,10 +123,14 @@ func (a *API) Dispatch(method string, args ...json.RawMessage) (any, error) {
 		if err := decodeArg(args, 3, &folderID); err != nil {
 			return nil, err
 		}
-		return a.addFeed(url, name, filter, folderID)
+		if err := decodeArg(args, 4, &filterContent); err != nil {
+			return nil, err
+		}
+		return a.addFeed(url, name, filter, folderID, filterContent)
 	case "updateFeed":
 		var id, folderID int64
 		var name, filter string
+		var filterContent bool
 		if err := decodeArg(args, 0, &id); err != nil {
 			return nil, err
 		}
@@ -136,7 +143,10 @@ func (a *API) Dispatch(method string, args ...json.RawMessage) (any, error) {
 		if err := decodeArg(args, 3, &folderID); err != nil {
 			return nil, err
 		}
-		return a.updateFeed(id, name, filter, folderID)
+		if err := decodeArg(args, 4, &filterContent); err != nil {
+			return nil, err
+		}
+		return a.updateFeed(id, name, filter, folderID, filterContent)
 	case "removeFeed":
 		var id int64
 		if err := decodeArg(args, 0, &id); err != nil {

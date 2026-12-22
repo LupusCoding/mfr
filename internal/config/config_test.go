@@ -48,6 +48,23 @@ func TestLoad_ReadsLoadOldEntries(t *testing.T) {
 	assert.True(t, cfg.LoadOldEntries)
 }
 
+// The default-for-new-feeds flag is a known field too (Load rejects
+// unknown keys), and absent from the file it stays off — title-only
+// remains the default for feeds created afterwards.
+func TestLoad_ReadsFilterContentByDefault_DefaultsOff(t *testing.T) {
+	path := writeConfig(t, `{"filterContentByDefault": true}`)
+
+	cfg, err := config.Load(path)
+
+	require.NoError(t, err)
+	assert.True(t, cfg.FilterContentByDefault)
+
+	missing := writeConfig(t, `{}`)
+	cfg, err = config.Load(missing)
+	require.NoError(t, err)
+	assert.False(t, cfg.FilterContentByDefault)
+}
+
 func TestLoad_MalformedFile_ReturnsErrorAndDefault(t *testing.T) {
 	path := writeConfig(t, `{"syncIntervalMinutes":`)
 

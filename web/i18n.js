@@ -21,8 +21,9 @@ const MESSAGES = {
     'feeds.nameLabel': 'Display name',
     'feeds.namePlaceholder': 'Optional — defaults to the feed title',
     'feeds.filterLabel': 'Title filter',
+    'feeds.filterContent': 'Also match content',
     'feeds.filterNote':
-      'Only entries whose title contains this text are stored (ignoring case). Leave empty to keep everything.',
+      'Only entries whose title contains this text are stored (ignoring case) — with "Also match content" checked, the entry content counts too. Leave empty to keep everything.',
     'feeds.add': 'Add feed',
     'feeds.edit': 'Edit feed',
     'feeds.remove': 'Remove feed',
@@ -69,6 +70,9 @@ const MESSAGES = {
     'settings.loadOldEntries': 'Load old entries on sync',
     'settings.loadOldNote':
       'Off: syncs only load entries newer than the newest one you already have. On: older entries within the keep window are fetched too and marked as read.',
+    'settings.filterContentDefault': 'Content filter on by default for new feeds',
+    'settings.filterContentDefaultNote':
+      'Pre-checks "Also match content" when adding a feed. Existing feeds keep their current behaviour — enable it per feed in the edit dialog.',
     'settings.save': 'Save',
     'settings.saved': 'Settings saved',
     'settings.saveFailed': 'Could not save settings',

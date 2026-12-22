@@ -10,30 +10,32 @@ import (
 
 // FeedDraft describes a feed subscription to create. Title and
 // SiteURL come from OPML or stay empty until the first sync
-// discovers them; Name, Filter and FolderID are the user's settings.
-// FolderID 0 means root ("no folder").
+// discovers them; Name, Filter, FilterContent and FolderID are the
+// user's settings. FolderID 0 means root ("no folder").
 type FeedDraft struct {
-	URL      string
-	Title    string
-	SiteURL  string
-	Name     string
-	Filter   string
-	FolderID int64
+	URL           string
+	Title         string
+	SiteURL       string
+	Name          string
+	Filter        string
+	FilterContent bool
+	FolderID      int64
 }
 
 // AddFeed inserts a new subscription and returns it with its ID. Only
-// an exact (url, name, filter) duplicate fails with ErrFeedExists: the
-// same URL may be subscribed repeatedly under different names or
-// filters. The folder must exist (root or a listed folder).
+// an exact (url, name, filter, filter_content) duplicate fails with
+// ErrFeedExists: the same URL may be subscribed repeatedly under
+// different names, filters or match modes. The folder must exist
+// (root or a listed folder).
 func (s *Store) AddFeed(ctx context.Context, d FeedDraft) (*Feed, error) {
 	folder, err := s.feedFolder(ctx, d.FolderID)
 	if err != nil {
 		return nil, err
 	}
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO feeds (url, name, "filter", title, site_url, folder_id)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-		d.URL, d.Name, d.Filter, d.Title, d.SiteURL, folder)
+		`INSERT INTO feeds (url, name, "filter", title, site_url, folder_id, filter_content)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		d.URL, d.Name, d.Filter, d.Title, d.SiteURL, folder, d.FilterContent)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return nil, fmt.Errorf("%w: %s", ErrFeedExists, d.URL)
@@ -45,31 +47,32 @@ func (s *Store) AddFeed(ctx context.Context, d FeedDraft) (*Feed, error) {
 		return nil, fmt.Errorf("store: add feed: %w", err)
 	}
 	return &Feed{
-		ID:       id,
-		URL:      d.URL,
-		Name:     d.Name,
-		Filter:   d.Filter,
-		Title:    d.Title,
-		SiteURL:  d.SiteURL,
-		FolderID: folder,
+		ID:            id,
+		URL:           d.URL,
+		Name:          d.Name,
+		Filter:        d.Filter,
+		FilterContent: d.FilterContent,
+		Title:         d.Title,
+		SiteURL:       d.SiteURL,
+		FolderID:      folder,
 	}, nil
 }
 
 // UpdateFeed changes the user-set settings of a subscription: display
-// name, title filter, and folder (0 moves it back to root). URL,
-// title, and read state belong to the subscription and are never
-// touched here. It fails with ErrNotFound for an unknown feed, with
-// ErrFeedExists when the result would duplicate another
+// name, title filter, content-match flag, and folder (0 moves it back
+// to root). URL, title, and read state belong to the subscription and
+// are never touched here. It fails with ErrNotFound for an unknown
+// feed, with ErrFeedExists when the result would duplicate another
 // subscription, and with ErrInvalidFolder for a folder that does not
 // exist.
-func (s *Store) UpdateFeed(ctx context.Context, id int64, name, filter string, folderID int64) error {
+func (s *Store) UpdateFeed(ctx context.Context, id int64, name, filter string, folderID int64, filterContent bool) error {
 	folder, err := s.feedFolder(ctx, folderID)
 	if err != nil {
 		return err
 	}
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE feeds SET name = ?, "filter" = ?, folder_id = ? WHERE id = ?`,
-		name, filter, folder, id)
+		`UPDATE feeds SET name = ?, "filter" = ?, folder_id = ?, filter_content = ? WHERE id = ?`,
+		name, filter, folder, filterContent, id)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return fmt.Errorf("%w: feed %d", ErrFeedExists, id)
@@ -83,7 +86,7 @@ func (s *Store) UpdateFeed(ctx context.Context, id int64, name, filter string, f
 func (s *Store) GetFeed(ctx context.Context, id int64) (*Feed, error) {
 	row := s.db.QueryRowContext(ctx,
 		`SELECT id, url, name, "filter", title, site_url,
-			last_fetched_at, last_error, watermark, folder_id
+			last_fetched_at, last_error, watermark, folder_id, filter_content
 		 FROM feeds WHERE id = ?`, id)
 	f, err := scanFeed(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -99,7 +102,7 @@ func (s *Store) GetFeed(ctx context.Context, id int64) (*Feed, error) {
 func (s *Store) ListFeeds(ctx context.Context) ([]Feed, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, url, name, "filter", title, site_url,
-			last_fetched_at, last_error, watermark, folder_id
+			last_fetched_at, last_error, watermark, folder_id, filter_content
 		 FROM feeds ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("store: list feeds: %w", err)
@@ -175,7 +178,7 @@ func scanFeed(row interface{ Scan(...any) error }) (*Feed, error) {
 		watermark int64
 	)
 	if err := row.Scan(&f.ID, &f.URL, &f.Name, &f.Filter, &f.Title, &f.SiteURL,
-		&fetchedAt, &f.LastError, &watermark, &f.FolderID); err != nil {
+		&fetchedAt, &f.LastError, &watermark, &f.FolderID, &f.FilterContent); err != nil {
 		return nil, err
 	}
 	if fetchedAt.Valid {

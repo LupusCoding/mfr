@@ -62,10 +62,12 @@ alone is not where the signal is.
   to the final shape (which, after milestone 14, also carries
   `folder_id` — the rebuild copies every column, so 14 must land
   before 17, which the milestone order already guarantees).
-- **Bridge**: `addFeed(url, name, filter, filterContent)` and
-  `updateFeed(id, name, filter, filterContent)` gain a fourth
-  argument (strict, like today's three); `feedJSON` carries
-  `filterContent`.
+- **Bridge**: `addFeed` and `updateFeed` gain a trailing
+  `filterContent` argument, strict like the existing ones (a
+  missing argument is an error). Folders landed first, so it
+  arrives after `folderID`: `addFeed(url, name, filter, folderID,
+  filterContent)`, `updateFeed(id, name, filter, folderID,
+  filterContent)`; `feedJSON` carries `filterContent`.
 - **Settings**: `config.json` gains `filterContentByDefault`
   (boolean, default false — `config` package: field, default,
   parse/report like `loadOldEntries`); the settings dialog gets a

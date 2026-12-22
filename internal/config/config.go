@@ -37,6 +37,10 @@ type Config struct {
 	// newest cached one per feed (marked as read) instead of only
 	// newer ones. Off by default: incremental syncs stay the norm.
 	LoadOldEntries bool `json:"loadOldEntries"`
+	// FilterContentByDefault pre-checks the content-match box when
+	// adding a feed. It only affects feeds created afterwards:
+	// existing feeds keep their stored flag (migration is inert).
+	FilterContentByDefault bool `json:"filterContentByDefault"`
 }
 
 // Load reads the JSON configuration at path. A missing file is not an
