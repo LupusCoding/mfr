@@ -541,6 +541,17 @@ body {
   gap: 8px;
 }
 
+/* Modal forms stack as blocks: rows are spaced only by their line
+   boxes, so the last row collides with the action buttons and a
+   focused field's UA-drawn ring bleeds into its neighbours. A real
+   column gap gives every row — and the buttons — the same rhythm
+   as the title above. */
+.modal-box form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .field {
   display: flex;
   align-items: center;
