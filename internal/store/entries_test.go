@@ -332,6 +332,62 @@ func TestMarkRead_UnknownID_SkippedWithoutError(t *testing.T) {
 	assert.False(t, entries[0].IsRead, "existing entry untouched")
 }
 
+func TestMarkFeedRead_AllFeedEntriesRead_OtherFeedUntouched(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	feed := seedFeed(t, s)
+	other, err := s.AddFeed(ctx, store.FeedDraft{URL: "https://other.example/feed"})
+	require.NoError(t, err)
+
+	require.NoError(t, s.UpsertEntries(ctx, feed.ID, []store.Entry{
+		{GUID: "a"}, {GUID: "b"}, {GUID: "c"},
+	}))
+	require.NoError(t, s.UpsertEntries(ctx, other.ID, []store.Entry{{GUID: "x"}}))
+	entries := listEntries(t, s, store.EntryFilter{FeedID: feed.ID})
+	require.NoError(t, s.MarkRead(ctx, []int64{idOf(t, entries, "a")}, true))
+	// Starring is independent of read state (m11): the bulk mark
+	// flips the star's read flag like any other row.
+	require.NoError(t, s.SetStarred(ctx, idOf(t, entries, "c"), true))
+
+	require.NoError(t, s.MarkFeedRead(ctx, feed.ID))
+
+	for _, e := range listEntries(t, s, store.EntryFilter{FeedID: feed.ID}) {
+		assert.True(t, e.IsRead, "entry %s of the target feed must be read", e.GUID)
+	}
+	starred, err := s.GetEntry(ctx, idOf(t, entries, "c"))
+	require.NoError(t, err)
+	assert.True(t, starred.Starred, "starring survives the bulk mark")
+	otherEntries := listEntries(t, s, store.EntryFilter{FeedID: other.ID})
+	assert.False(t, otherEntries[0].IsRead, "another feed must stay untouched")
+}
+
+func TestMarkFeedRead_AlreadyRead_NoError(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	feed := seedFeed(t, s)
+	require.NoError(t, s.UpsertEntries(ctx, feed.ID, []store.Entry{{GUID: "a"}}))
+	entries := listEntries(t, s, store.EntryFilter{FeedID: feed.ID})
+	require.NoError(t, s.MarkRead(ctx, []int64{idOf(t, entries, "a")}, true))
+
+	require.NoError(t, s.MarkFeedRead(ctx, feed.ID)) // nothing unread left
+
+	got, err := s.GetEntry(ctx, entries[0].ID)
+	require.NoError(t, err)
+	assert.True(t, got.IsRead)
+}
+
+func TestMarkFeedRead_UnknownFeed_NoError(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	feed := seedFeed(t, s)
+	require.NoError(t, s.UpsertEntries(ctx, feed.ID, []store.Entry{{GUID: "a"}}))
+
+	require.NoError(t, s.MarkFeedRead(ctx, 999))
+
+	entries := listEntries(t, s, store.EntryFilter{FeedID: feed.ID})
+	assert.False(t, entries[0].IsRead, "existing entry untouched")
+}
+
 func TestUnreadCounts_CountsUnreadPerFeed(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)

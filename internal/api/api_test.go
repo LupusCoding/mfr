@@ -43,6 +43,8 @@ type fakeRepo struct {
 	gotFilter     store.EntryFilter
 	markedIDs     []int64
 	markedRead    bool
+	markedFeedID  int64
+	markFeedErr   error
 	starredID     int64
 	starred       bool
 	exists        map[string]bool // URLs whose AddFeed fails with ErrFeedExists
@@ -146,6 +148,11 @@ func (f *fakeRepo) GetEntry(context.Context, int64) (*store.Entry, error) {
 func (f *fakeRepo) MarkRead(_ context.Context, ids []int64, read bool) error {
 	f.markedIDs, f.markedRead = ids, read
 	return nil
+}
+
+func (f *fakeRepo) MarkFeedRead(_ context.Context, feedID int64) error {
+	f.markedFeedID = feedID
+	return f.markFeedErr
 }
 
 func (f *fakeRepo) SetStarred(_ context.Context, id int64, starred bool) error {
@@ -400,6 +407,25 @@ func TestDispatch_MarkRead_PassesIDsAndFlag(t *testing.T) {
 			assert.Equal(t, tt.read, repo.markedRead)
 		})
 	}
+}
+
+func TestDispatch_MarkFeedRead_PassesFeedID(t *testing.T) {
+	repo := &fakeRepo{}
+	a := api.New(context.Background(), repo, nil, nil, nil, nil)
+
+	_, err := dispatch(t, a, "markFeedRead", int64(9))
+
+	require.NoError(t, err)
+	assert.Equal(t, int64(9), repo.markedFeedID, "the feed id must reach the store")
+}
+
+func TestDispatch_MarkFeedRead_RepositoryError_Propagates(t *testing.T) {
+	want := store.ErrNotFound
+	a := api.New(context.Background(), &fakeRepo{markFeedErr: want}, nil, nil, nil, nil)
+
+	_, err := dispatch(t, a, "markFeedRead", int64(99))
+
+	require.ErrorIs(t, err, want)
 }
 
 func TestDispatch_StarEntry_PassesIDAndFlag(t *testing.T) {

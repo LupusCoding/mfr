@@ -172,6 +172,19 @@ func (s *Store) MarkRead(ctx context.Context, ids []int64, read bool) error {
 	return nil
 }
 
+// MarkFeedRead marks every unread entry of a feed as read in a single
+// statement — the bulk path must not load thousands of IDs first.
+// An unknown feed ID updates nothing and returns no error, like
+// re-marking an already-read entry.
+func (s *Store) MarkFeedRead(ctx context.Context, feedID int64) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE entries SET is_read = 1 WHERE feed_id = ? AND is_read = 0`, feedID)
+	if err != nil {
+		return fmt.Errorf("store: mark feed read: %w", err)
+	}
+	return nil
+}
+
 // SetStarred stars or unstars an entry. Unknown IDs are skipped
 // without error (the UI may race with deletions), like MarkRead.
 func (s *Store) SetStarred(ctx context.Context, id int64, starred bool) error {

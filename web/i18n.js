@@ -53,6 +53,7 @@ const MESSAGES = {
     'entries.unstar': 'Unstar this entry',
     'entries.markUnread': 'Mark unread',
     'entries.markRead': 'Mark read',
+    'entries.markFeedRead': 'Mark all as read',
     'reader.empty': 'Select an entry to read.',
     'reader.openInBrowser': 'Open in browser',
     'opml.import': 'Import OPML',

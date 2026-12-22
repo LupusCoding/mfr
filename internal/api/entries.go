@@ -94,6 +94,15 @@ func (a *API) markRead(ids []int64, read bool) (any, error) {
 	return nil, nil
 }
 
+// markFeedRead is the bulk path behind the entry-list button: one
+// store call for the whole feed, no id round-trip.
+func (a *API) markFeedRead(id int64) (any, error) {
+	if err := a.repo.MarkFeedRead(a.ctx, id); err != nil {
+		return nil, fmt.Errorf("api: mark feed read: %w", err)
+	}
+	return nil, nil
+}
+
 func (a *API) starEntry(id int64, starred bool) (any, error) {
 	if err := a.repo.SetStarred(a.ctx, id, starred); err != nil {
 		return nil, fmt.Errorf("api: star entry: %w", err)

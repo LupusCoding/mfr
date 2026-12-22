@@ -50,7 +50,7 @@ priorities move, no ceremony needed.
 **Version 1.1.0** (decided 2026-12-21):
 
 1. **Folders** (milestone 14) ✅
-2. **Mark feed as read** (16)
+2. **Mark feed as read** (16) ✅
 3. **Content-aware filter** (17)
 4. **Full-text search** (draft) — blocked on the FTS5 spike; the
    spike comes first, then the concept is approved and numbered

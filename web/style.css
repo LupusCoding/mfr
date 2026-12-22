@@ -158,9 +158,22 @@ body {
   background: color-mix(in srgb, var(--panel) 75%, transparent);
 }
 
+/* Title and bulk action share one row inside the sticky header:
+   the button sits at the right edge, aligned with the feed name. */
+.entries-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 12px 8px;
+}
+
 .pane-heading {
   margin: 0;
-  padding: 4px 12px 8px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13px;
   font-weight: 600;
   color: var(--muted);
