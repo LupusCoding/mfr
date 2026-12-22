@@ -300,8 +300,9 @@ built in that order.
     wildcard and ANDed, diacritics folded, results in normal
     newest-first order, min 2 chars + 150 ms debounce. Index written
     beside the entry upsert (`RETURNING id`, same tx — re-syncs
-    refresh it), kept consistent by an `AFTER DELETE` trigger (rowid
-    reuse would otherwise orphan wrong matches), backfilled on open
+    refresh it), kept consistent by an `AFTER DELETE` trigger (one
+    statement covers prune and every cascade; orphans would
+    otherwise accumulate), backfilled on open
     via `store.StripHTML` (shared with the content filter). No new
     dependency, no schema column on `entries`. Details:
     docs/concepts/full-text-search.md

@@ -57,11 +57,12 @@ have collected.
   (delete + insert) beside it — re-syncs that correct a title or
   the content refresh the index row too.
 - **Delete path (SQL)**: one `AFTER DELETE ON entries` trigger
-  deletes the matching `entries_fts` row. This is not laziness:
-  `entries.id` has no `AUTOINCREMENT`, so after a delete the highest
-  rowid can be reused by a new entry — an orphaned index row would
-  then match the wrong article. The trigger covers prune, feed
-  delete and folder delete (cascades included) in one place.
+  deletes the matching `entries_fts` row. One statement covers every
+  delete path — retention prune, feed delete, folder cascade —
+  instead of Go code at each site; without it, pruned entries would
+  leave dead index rows behind forever (`entries.id` is
+  AUTOINCREMENT, so stale rowids never match anything again, but
+  they would accumulate with every retention pass).
 - **Plain text**: `store.StripHTML` is the single definition of an
   entry's plain text (x/net/html, already a direct dependency). It
   replaces `fetch`'s private `stripHTML` — the content filter and
