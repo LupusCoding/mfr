@@ -17,6 +17,7 @@ window.mfr = {
   deleteFolder: (id) => rpc('deleteFolder', id),
   countFolderFeeds: (id) => rpc('countFolderFeeds', id),
   markRead: (ids, read) => rpc('markRead', ids, read),
+  markFeedRead: (feedId) => rpc('markFeedRead', feedId),
   starEntry: (id, starred) => rpc('starEntry', id, starred),
   openExternal: (url) => rpc('openExternal', url),
   syncNow: () => rpc('syncNow'),
@@ -300,6 +301,8 @@ function renderEntries() {
   const active = state.feeds.find((f) => f.id === state.feedId);
   heading.textContent = state.feedId === 0 ? t('feeds.all') : displayName(active);
   renderSyncError(active);
+  // All feeds has no single opened feed to act on.
+  document.getElementById('mark-feed-read-btn').hidden = state.feedId === 0;
 
   const list = document.getElementById('entry-list');
   list.textContent = '';
@@ -470,6 +473,24 @@ async function toggleRead() {
     renderEntries();
     updateReaderActions();
     await refreshFeeds(); // badges come from the store
+  } catch (err) {
+    toast('toast.markFailed');
+  }
+}
+
+// markFeedRead flips every unread row of the open feed in one click.
+// Badges and rows reload from the store — both change server-side,
+// unlike toggleRead's local flip.
+async function markFeedRead() {
+  if (state.feedId === 0) return; // All feeds has no single target
+  try {
+    await window.mfr.markFeedRead(state.feedId);
+    if (state.currentEntry && state.currentEntry.feedId === state.feedId) {
+      state.currentEntry.isRead = true;
+      updateReaderActions(); // the reader button must follow
+    }
+    await refreshFeeds();
+    await refreshEntries();
   } catch (err) {
     toast('toast.markFailed');
   }
@@ -975,6 +996,7 @@ function init() {
 
   document.getElementById('reader-star').addEventListener('click', toggleStar);
   document.getElementById('reader-unread').addEventListener('click', toggleRead);
+  document.getElementById('mark-feed-read-btn').addEventListener('click', markFeedRead);
   document.getElementById('reader-open').addEventListener('click', () => {
     openExternal(state.currentEntry ? state.currentEntry.link : '');
   });

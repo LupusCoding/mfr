@@ -32,6 +32,7 @@ type repository interface {
 	ListEntries(ctx context.Context, filter store.EntryFilter) ([]store.Entry, error)
 	GetEntry(ctx context.Context, id int64) (*store.Entry, error)
 	MarkRead(ctx context.Context, ids []int64, read bool) error
+	MarkFeedRead(ctx context.Context, feedID int64) error
 	SetStarred(ctx context.Context, id int64, starred bool) error
 }
 
@@ -186,6 +187,12 @@ func (a *API) Dispatch(method string, args ...json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return a.markRead(ids, read)
+	case "markFeedRead":
+		var id int64
+		if err := decodeArg(args, 0, &id); err != nil {
+			return nil, err
+		}
+		return a.markFeedRead(id)
 	case "starEntry":
 		var id int64
 		var starred bool

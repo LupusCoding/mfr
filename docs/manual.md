@@ -89,6 +89,11 @@ reader toolbar holds:
 - **↗** — open the original article in the default browser (inert if
   the entry has no link).
 
+**Mark all as read** (in the entry-list heading) marks every entry
+of the open feed as read in one click. The button is hidden in the
+*All feeds* view — it never marks everything at once; per-entry
+**Mark unread** remains the way back.
+
 A feed whose last sync failed shows the reason below the posts
 heading — "⚠ Sync failed: …" — until a sync succeeds again.
 
