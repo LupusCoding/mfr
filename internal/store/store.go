@@ -27,7 +27,11 @@ type Feed struct {
 	Name string // user-set display name; empty falls back to Title
 	// Filter is include-only: only entries whose title contains it
 	// (case-insensitive substring) are stored. Empty keeps everything.
-	Filter        string
+	Filter string
+	// FilterContent widens the match to the entry's tag-stripped
+	// content as well. Off (the column default) matches the title
+	// only, exactly like before this option existed.
+	FilterContent bool
 	Title         string
 	SiteURL       string
 	LastFetchedAt time.Time // zero if never fetched
@@ -85,7 +89,8 @@ var schema = []string{
 		last_error TEXT NOT NULL DEFAULT '',
 		watermark INTEGER NOT NULL DEFAULT 0,
 		folder_id INTEGER NOT NULL DEFAULT 1,
-		UNIQUE(url, name, "filter")
+		filter_content INTEGER NOT NULL DEFAULT 0,
+		UNIQUE(url, name, "filter", filter_content)
 	)`,
 	`CREATE TABLE IF NOT EXISTS entries (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -173,18 +178,21 @@ func (s *Store) migrate(ctx context.Context) error {
 		return err
 	}
 	// Last: rebuildFeeds copies the watermark and folder_id columns,
-	// so they have to exist by then. Fresh databases already have the
-	// final feeds shape and skip the rebuild entirely.
+	// so they have to exist by then. It also performs the uniqueness
+	// change below (missing filter_content column). Fresh databases
+	// already have the final feeds shape and skip the rebuild.
 	return s.rebuildFeeds(ctx)
 }
 
 // rebuildFeeds upgrades a pre-subscription database to name/filter
-// columns with UNIQUE(url, name, filter) instead of UNIQUE(url).
-// SQLite cannot alter a table constraint, so the table is recreated
-// and its rows copied. It only runs when the name column is missing;
-// fresh databases get the final shape from schema.
+// columns, and any database whose feeds table lacks filter_content,
+// with UNIQUE(url, name, filter, filter_content) instead of
+// UNIQUE(url, name, filter). SQLite cannot alter a table constraint,
+// so the table is recreated and its rows copied. It only runs when
+// the filter_content column is missing; fresh databases get the
+// final shape from schema.
 func (s *Store) rebuildFeeds(ctx context.Context) error {
-	has, err := hasColumn(ctx, s.db, "feeds", "name")
+	has, err := hasColumn(ctx, s.db, "feeds", "filter_content")
 	if err != nil || has {
 		return err
 	}
@@ -210,8 +218,18 @@ func (s *Store) rebuildFeeds(ctx context.Context) error {
 
 // rebuildFeedsTx recreates the feeds table with the new shape and
 // copies every row, preserving row ids so entries keep pointing at
-// their feed.
+// their feed. A pre-subscription table has no name or filter columns
+// to read (they are blanked); a released database has both and must
+// keep them — only filter_content starts at its default.
 func (s *Store) rebuildFeedsTx(ctx context.Context) error {
+	hasName, err := hasColumn(ctx, s.db, "feeds", "name")
+	if err != nil {
+		return fmt.Errorf("store: migrate feeds: %w", err)
+	}
+	nameCol, filterCol := `name`, `"filter"`
+	if !hasName {
+		nameCol, filterCol = `''`, `''`
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("store: migrate feeds: %w", err)
@@ -229,12 +247,13 @@ func (s *Store) rebuildFeedsTx(ctx context.Context) error {
 			last_error TEXT NOT NULL DEFAULT '',
 			watermark INTEGER NOT NULL DEFAULT 0,
 			folder_id INTEGER NOT NULL DEFAULT 1,
-			UNIQUE(url, name, "filter")
+			filter_content INTEGER NOT NULL DEFAULT 0,
+			UNIQUE(url, name, "filter", filter_content)
 		)`,
 		`INSERT INTO feeds_migrated (id, url, name, "filter", title, site_url,
-			last_fetched_at, last_error, watermark, folder_id)
-			SELECT id, url, '', '', title, site_url,
-			last_fetched_at, last_error, watermark, folder_id FROM feeds`,
+			last_fetched_at, last_error, watermark, folder_id, filter_content)
+			SELECT id, url, ` + nameCol + `, ` + filterCol + `, title, site_url,
+			last_fetched_at, last_error, watermark, folder_id, 0 FROM feeds`,
 		`DROP TABLE feeds`,
 		`ALTER TABLE feeds_migrated RENAME TO feeds`,
 	} {

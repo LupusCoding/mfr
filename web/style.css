@@ -534,11 +534,27 @@ body {
 .modal-actions {
   display: flex;
   justify-content: flex-end;
+  gap: 8px;
+  /* The action row is fenced off from the content above it — form
+     fields, notes, the folder list — by a hairline, so Save/Cancel
+     read as a footer rather than another field. */
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
 }
 
 .modal-actions-start {
   justify-content: flex-start;
-  gap: 8px;
+}
+
+/* Modal forms stack as blocks: rows are spaced only by their line
+   boxes, so the last row collides with the action buttons and a
+   focused field's UA-drawn ring bleeds into its neighbours. A real
+   column gap gives every row — and the buttons — the same rhythm
+   as the title above. */
+.modal-box form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .field {
@@ -558,7 +574,9 @@ body {
   color: var(--fg);
 }
 
-.field input {
+/* The 96px number-field width must not stretch checkboxes (the
+   content-match box keeps its UA size). */
+.field input:not([type="checkbox"]) {
   width: 96px;
 }
 
@@ -570,8 +588,10 @@ body {
 }
 
 /* Feed modal fields hold URLs and free text; the 96px number-field
-   width would truncate them. */
-#feed-modal .field input,
+   width would truncate them. Checkboxes are excluded: this id rule
+   would otherwise out-specify .field-check and stretch the
+   content-match box to 65%, floating its glyph mid-row. */
+#feed-modal .field input:not([type="checkbox"]),
 #feed-modal .field select {
   width: 65%;
 }
@@ -586,11 +606,18 @@ body {
   color: var(--muted);
 }
 
-/* Checkboxes size to their content, not the number-input width. */
+/* Checkboxes keep the UA size (no width rule matches them), sit on
+   the field's right edge like every other control, and take the
+   accent colour. */
 .field-check input {
-  width: auto;
   margin: 0;
   accent-color: var(--accent);
+}
+
+/* The content-match box is greyed while the filter field is empty:
+   there is no text to match content against. */
+.field-check input:disabled {
+  opacity: 0.5;
 }
 
 .field-note {

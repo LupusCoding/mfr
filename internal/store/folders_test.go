@@ -269,12 +269,12 @@ func TestFeedFolder_RoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(store.RootFolderID), placed.FolderID, "no folder means root")
 
-	require.NoError(t, s.UpdateFeed(ctx, created.ID, "", "", 0))
+	require.NoError(t, s.UpdateFeed(ctx, created.ID, "", "", 0, false))
 	moved, err := s.GetFeed(ctx, created.ID)
 	require.NoError(t, err)
 	assert.Equal(t, int64(store.RootFolderID), moved.FolderID, "0 moves the feed back to root")
 
-	require.NoError(t, s.UpdateFeed(ctx, created.ID, "", "", folder.ID))
+	require.NoError(t, s.UpdateFeed(ctx, created.ID, "", "", folder.ID, false))
 	moved, err = s.GetFeed(ctx, created.ID)
 	require.NoError(t, err)
 	assert.Equal(t, folder.ID, moved.FolderID)
@@ -299,7 +299,7 @@ func TestFeedFolder_UnknownFolder_ErrInvalidFolder(t *testing.T) {
 	_, err = s.AddFeed(ctx, store.FeedDraft{URL: "https://b.example/feed", FolderID: 999})
 	require.ErrorIs(t, err, store.ErrInvalidFolder)
 
-	err = s.UpdateFeed(ctx, feed.ID, "", "", 999)
+	err = s.UpdateFeed(ctx, feed.ID, "", "", 999, false)
 	require.ErrorIs(t, err, store.ErrInvalidFolder)
 
 	got, err := s.GetFeed(ctx, feed.ID)

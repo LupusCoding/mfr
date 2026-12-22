@@ -9,8 +9,10 @@ window.mfr = {
   listFolders: () => rpc('listFolders'),
   listEntries: (filter) => rpc('listEntries', filter || {}),
   getEntry: (id) => rpc('getEntry', id),
-  addFeed: (url, name, filter, folderId) => rpc('addFeed', url, name, filter, folderId || 0),
-  updateFeed: (id, name, filter, folderId) => rpc('updateFeed', id, name, filter, folderId || 0),
+  addFeed: (url, name, filter, folderId, filterContent) =>
+    rpc('addFeed', url, name, filter, folderId || 0, !!filterContent),
+  updateFeed: (id, name, filter, folderId, filterContent) =>
+    rpc('updateFeed', id, name, filter, folderId || 0, !!filterContent),
   removeFeed: (id) => rpc('removeFeed', id),
   createFolder: (parentId, name) => rpc('createFolder', parentId, name),
   renameFolder: (id, name) => rpc('renameFolder', id, name),
@@ -40,6 +42,7 @@ const state = {
   currentEntry: null, // detail of the open entry (from getEntry)
   lastSyncAt: 0, // epoch ms of the last reported sync
   feedModalId: 0, // 0 = add mode, otherwise the feed being edited
+  filterContentByDefault: false, // settings default, pre-checks the box in add mode
 };
 
 // --- theme ---------------------------------------------------------
@@ -72,14 +75,17 @@ async function cycleTheme() {
   }
 }
 
-// loadTheme applies the saved theme once the settings are in. It is
-// cosmetic: a failure leaves the system theme in effect.
-async function loadTheme() {
+// loadSettings applies the saved theme once the settings are in and
+// caches the content-filter default the feed dialog pre-checks in
+// add mode. A failure leaves the system theme in effect and the
+// default off — both are safe fallbacks, so it never retries.
+async function loadSettings() {
   try {
     const res = await window.mfr.settingsGet();
     if (!themePicked && res.theme) applyTheme(res.theme);
+    state.filterContentByDefault = !!res.filterContentByDefault;
   } catch (err) {
-    // stays on the system theme
+    // stays on the system theme, default off
   }
 }
 
@@ -607,8 +613,22 @@ function openFeedModal(feed) {
   document.getElementById('feed-modal-name').value = feed ? feed.name || '' : '';
   fillFolderSelect(document.getElementById('feed-modal-folder'), feed ? feed.folderId : 0);
   document.getElementById('feed-modal-filter').value = feed ? feed.filter || '' : '';
+  // Add mode pre-checks the box when the settings default is on;
+  // edit mode always shows the stored per-feed flag.
+  document.getElementById('feed-modal-filter-content').checked =
+    editing ? !!feed.filterContent : state.filterContentByDefault;
+  updateFilterContentEnabled();
   document.getElementById('feed-modal').hidden = false;
   (editing ? document.getElementById('feed-modal-name') : url).focus();
+}
+
+// updateFilterContentEnabled greys the content-match box while the
+// filter field is empty: there is no text to match content against.
+// The checked value is kept, so retyping the filter restores the
+// user's choice instead of silently clearing it on save.
+function updateFilterContentEnabled() {
+  const hasFilter = document.getElementById('feed-modal-filter').value.trim() !== '';
+  document.getElementById('feed-modal-filter-content').disabled = !hasFilter;
 }
 
 function closeFeedModal() {
@@ -621,10 +641,11 @@ async function saveFeedModal(event) {
   const name = document.getElementById('feed-modal-name').value.trim();
   const filter = document.getElementById('feed-modal-filter').value.trim();
   const folderId = Number(document.getElementById('feed-modal-folder').value) || 0;
+  const filterContent = document.getElementById('feed-modal-filter-content').checked;
   const editing = state.feedModalId;
   try {
-    if (editing) await window.mfr.updateFeed(editing, name, filter, folderId);
-    else await window.mfr.addFeed(url, name, filter, folderId);
+    if (editing) await window.mfr.updateFeed(editing, name, filter, folderId, filterContent);
+    else await window.mfr.addFeed(url, name, filter, folderId, filterContent);
     closeFeedModal();
     await refreshFeeds();
     renderEntries(); // the heading may show the renamed feed
@@ -884,6 +905,7 @@ async function openSettings() {
     document.getElementById('setting-interval').value = res.syncIntervalMinutes;
     document.getElementById('setting-retention').value = res.retentionDays;
     document.getElementById('setting-loadold').checked = !!res.loadOldEntries;
+    document.getElementById('setting-filter-content').checked = !!res.filterContentByDefault;
   } catch (err) {
     toast('toast.loadFailed');
     return;
@@ -902,9 +924,11 @@ async function saveSettings(event) {
     syncIntervalMinutes: Number(document.getElementById('setting-interval').value),
     retentionDays: Number(document.getElementById('setting-retention').value),
     loadOldEntries: document.getElementById('setting-loadold').checked,
+    filterContentByDefault: document.getElementById('setting-filter-content').checked,
   };
   try {
     await window.mfr.settingsSave(req);
+    state.filterContentByDefault = req.filterContentByDefault; // add mode sees it at once
     toast('settings.saved');
     closeSettings();
   } catch (err) {
@@ -971,6 +995,7 @@ function init() {
   document.getElementById('add-feed-btn').addEventListener('click', () => openFeedModal(null));
   document.getElementById('feed-form').addEventListener('submit', saveFeedModal);
   document.getElementById('feed-cancel').addEventListener('click', closeFeedModal);
+  document.getElementById('feed-modal-filter').addEventListener('input', updateFilterContentEnabled);
   document.getElementById('feed-modal').addEventListener('click', (event) => {
     if (event.target.id === 'feed-modal') closeFeedModal(); // backdrop
   });
@@ -1076,7 +1101,7 @@ function init() {
   refreshFeeds()
     .then(refreshEntries)
     .then(refreshSyncStatus)
-    .then(loadTheme)
+    .then(loadSettings)
     .catch(() => toast('toast.loadFailed'));
 }
 

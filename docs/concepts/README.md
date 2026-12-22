@@ -51,7 +51,7 @@ priorities move, no ceremony needed.
 
 1. **Folders** (milestone 14) ✅
 2. **Mark feed as read** (16) ✅
-3. **Content-aware filter** (17)
+3. **Content-aware filter** (17) ✅
 4. **Full-text search** (draft) — blocked on the FTS5 spike; the
    spike comes first, then the concept is approved and numbered
 

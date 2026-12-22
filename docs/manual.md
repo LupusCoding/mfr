@@ -29,7 +29,7 @@ Three panes plus a header:
 
 ## Feeds
 
-**Add feed** opens a dialog with three fields:
+**Add feed** opens a dialog with these settings:
 
 - **Feed URL** (required) — the feed's XML/JSON address. Once the
   subscription exists the URL is locked: it belongs to the
@@ -40,15 +40,22 @@ Three panes plus a header:
 - **Title filter** (optional) — include-only: from then on, only
   entries whose title contains this text (ignoring case) are stored.
   It never deletes entries already stored; empty keeps everything.
+- **Also match content** — greyed out while the filter is empty;
+  once the filter has text, an entry is stored when its title *or*
+  its content (HTML tags stripped) contains it, ignoring case. Off
+  by default, so title-only stays the norm; the Settings dialog can
+  pre-check it for new feeds, and existing feeds keep their current
+  behaviour until you switch them on here.
 
 The ✎ button on a feed row reopens the same dialog for that feed, ✕
 removes the feed together with its entries. Rows show an unread badge,
 and a feed whose last sync failed gets a ⚠ in front of a muted name
 (hover the row for the error).
 
-The same URL may be subscribed several times with different names or
-filters — each subscription keeps its own entries and read state. Only
-an exact (URL, name, filter) duplicate is rejected.
+The same URL may be subscribed several times with different names,
+filters or match modes — each subscription keeps its own entries and
+read state. Only an exact (URL, name, filter, content-flag)
+duplicate is rejected.
 
 ## Folders
 
@@ -114,6 +121,11 @@ reaches the pane.
   entries *newer* than the newest one already stored, so adding a feed
   never floods the list with its whole archive. On: older entries
   inside the keep window are fetched too, marked as read.
+- **Content filter on by default for new feeds** — off (default):
+  the *Also match content* box in the add-feed dialog starts
+  unchecked. On: it starts checked for new feeds. Existing feeds are
+  unaffected either way — enable the content filter per feed in its
+  edit dialog.
 - **Import OPML / Export OPML** — import merges (existing
   subscriptions are skipped, a toast reports added/skipped counts);
   export shows the current subscriptions as OPML text to copy.
