@@ -170,8 +170,8 @@ the DOM.
   Linux machine cannot cross-compile it. With Xcode CLT installed:
   `make build-macos` (no shim needed there).
 - **Windows**: WebView2 runtime (preinstalled on Windows 11).
-  Cross-compiling from Linux is possible without code changes (needs
-  `gcc-mingw-w64`) but has never been run — **deferred**, see below.
+  Builds **on Windows** with the mingw-w64 toolchain (`make
+  build-windows` from an MSYS2 shell). The build has not been tested yet.
 
 ## Implementation order
 
@@ -322,8 +322,9 @@ built in that order.
 Full-text search, full-text fetch (readability-style) — drafts in
 docs/concepts/ awaiting their open questions.
 
-- **Windows build** — cross-compile from Linux with `gcc-mingw-w64`
-  (`make build-windows`); no code changes expected, never tested.
+- **Windows build** — native build on Windows with mingw-w64
+  (`make build-windows` from an MSYS2 shell); no code changes
+  expected, never tested.
 - **Languages** — the infrastructure lands as milestone 15; the
   actual translations (German, Spanish, Chinese, Japanese, Swedish,
   Finnish) are contributed later, gated by the key-parity test.

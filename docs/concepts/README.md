@@ -72,5 +72,5 @@ else is independent; the order here is preference, not correctness.
 New concepts are appended here when approved; a concept can be
 reordered, split or dropped without touching plan.md.
 
-Engineering tasks that are not features (Windows cross-build,
+Engineering tasks that are not features (the Windows build,
 `web/mfr.d.ts` for the IDE) stay in plan.md's Deferred section.
