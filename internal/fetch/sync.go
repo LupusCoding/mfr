@@ -8,8 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/net/html"
-
 	"github.com/lupuscoding/mfr/internal/store"
 )
 
@@ -169,32 +167,11 @@ func matchingFilter(entries []store.Entry, filter string, filterContent bool) []
 	kept := make([]store.Entry, 0, len(entries))
 	for _, e := range entries {
 		if strings.Contains(strings.ToLower(e.Title), needle) ||
-			(filterContent && strings.Contains(strings.ToLower(stripHTML(e.ContentHTML)), needle)) {
+			(filterContent && strings.Contains(strings.ToLower(store.StripHTML(e.ContentHTML)), needle)) {
 			kept = append(kept, e)
 		}
 	}
 	return kept
-}
-
-// stripHTML returns the text content of an HTML fragment. Matching
-// the raw HTML would also match tag and attribute names, so a filter
-// like "class" or "table" would hit every entry.
-func stripHTML(s string) string {
-	if s == "" {
-		return ""
-	}
-	var b strings.Builder
-	z := html.NewTokenizer(strings.NewReader(s))
-	for {
-		switch z.Next() {
-		case html.TextToken:
-			b.Write(z.Text())
-		case html.ErrorToken:
-			// io.EOF ends the loop; a malformed tail yields what
-			// was read so far, which is all a match needs.
-			return b.String()
-		}
-	}
 }
 
 // newerThanWatermark keeps entries published after the watermark and

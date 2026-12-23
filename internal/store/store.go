@@ -107,6 +107,13 @@ var schema = []string{
 	)`,
 	`CREATE INDEX IF NOT EXISTS idx_entries_feed_published
 		ON entries(feed_id, published_at DESC)`,
+	// Search index (milestone 21): rowid is entries.id, so lookups
+	// join back to the entry. Written beside the entry upsert; the
+	// trigger keeps every delete path (prune, feed/folder cascade)
+	// consistent without Go code at each site.
+	`CREATE VIRTUAL TABLE IF NOT EXISTS entries_fts USING fts5(title, body)`,
+	`CREATE TRIGGER IF NOT EXISTS entries_fts_delete AFTER DELETE ON entries
+		BEGIN DELETE FROM entries_fts WHERE rowid = OLD.id; END`,
 }
 
 // Open opens the database at path, creating it if necessary, and ensures
@@ -181,7 +188,13 @@ func (s *Store) migrate(ctx context.Context) error {
 	// so they have to exist by then. It also performs the uniqueness
 	// change below (missing filter_content column). Fresh databases
 	// already have the final feeds shape and skip the rebuild.
-	return s.rebuildFeeds(ctx)
+	if err := s.rebuildFeeds(ctx); err != nil {
+		return err
+	}
+	// After rebuildFeeds: it recreates feeds, never entries, so the
+	// index state is untouched either way — but running last keeps
+	// the migration order easy to read.
+	return s.backfillSearchIndex(ctx)
 }
 
 // rebuildFeeds upgrades a pre-subscription database to name/filter
@@ -263,6 +276,96 @@ func (s *Store) rebuildFeedsTx(ctx context.Context) error {
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: migrate feeds: %w", err)
+	}
+	return nil
+}
+
+// backfillSearchIndex creates index rows for entries that predate the
+// search index or whose indexing was interrupted. The count comparison
+// is the fast path: a healthy database has exactly one index row per
+// entry, so the NOT EXISTS scan only runs when they differ. Missing
+// rows are stripped and inserted in batches — the store runs on a
+// single connection, so a query's rows must be read and closed before
+// the inserts can start, and batching bounds what a first run on a
+// large library holds in memory. Interrupted runs resume: the counts
+// still differ on the next Open.
+func (s *Store) backfillSearchIndex(ctx context.Context) error {
+	var entries, indexed int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT (SELECT COUNT(*) FROM entries), (SELECT COUNT(*) FROM entries_fts)`).
+		Scan(&entries, &indexed); err != nil {
+		return fmt.Errorf("store: search index: %w", err)
+	}
+	if entries == indexed {
+		return nil
+	}
+	const batch = 500
+	for {
+		var missing []searchRow
+		rows, err := s.db.QueryContext(ctx,
+			`SELECT id, title, content_html FROM entries e
+			 WHERE NOT EXISTS (SELECT 1 FROM entries_fts f WHERE f.rowid = e.id)
+			 ORDER BY id LIMIT ?`, batch)
+		if err != nil {
+			return fmt.Errorf("store: search index scan: %w", err)
+		}
+		for rows.Next() {
+			var (
+				p    searchRow
+				html string
+			)
+			if err := rows.Scan(&p.id, &p.title, &html); err != nil {
+				_ = rows.Close()
+				return fmt.Errorf("store: search index scan: %w", err)
+			}
+			p.body = StripHTML(html)
+			missing = append(missing, p)
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("store: search index scan: %w", err)
+		}
+		if err := rows.Close(); err != nil {
+			return fmt.Errorf("store: search index scan: %w", err)
+		}
+		if len(missing) == 0 {
+			return nil
+		}
+		if err := s.insertSearchRows(ctx, missing); err != nil {
+			return err
+		}
+	}
+}
+
+// searchRow is one backfill unit: an entry's id and the text the
+// search index stores for it.
+type searchRow struct {
+	id    int64
+	title string
+	body  string
+}
+
+// insertSearchRows writes one batch of backfill rows in a single
+// transaction, so a crash leaves either the whole batch or none of it.
+func (s *Store) insertSearchRows(ctx context.Context, rows []searchRow) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: search index backfill: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	stmt, err := tx.PrepareContext(ctx,
+		`INSERT INTO entries_fts(rowid, title, body) VALUES (?, ?, ?)`)
+	if err != nil {
+		return fmt.Errorf("store: search index backfill: %w", err)
+	}
+	defer func() { _ = stmt.Close() }()
+	for _, r := range rows {
+		if _, err := stmt.ExecContext(ctx, r.id, r.title, r.body); err != nil {
+			return fmt.Errorf("store: search index backfill: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: search index backfill: %w", err)
 	}
 	return nil
 }

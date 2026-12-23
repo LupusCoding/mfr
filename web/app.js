@@ -38,6 +38,7 @@ const state = {
   collapsed: new Set(), // folder ids collapsed this session; default expanded
   entries: [],
   feedId: 0, // 0 = all feeds
+  query: '', // active entry search over the current view; '' = plain list
   entryId: 0, // currently open entry
   currentEntry: null, // detail of the open entry (from getEntry)
   lastSyncAt: 0, // epoch ms of the last reported sync
@@ -338,7 +339,9 @@ function renderEntries() {
     li.append(title, meta);
     list.appendChild(li);
   }
-  document.getElementById('entries-empty').hidden = state.entries.length > 0;
+  const empty = document.getElementById('entries-empty');
+  empty.textContent = state.query ? t('entries.noMatches') : t('entries.empty');
+  empty.hidden = state.entries.length > 0;
 
   const selected = list.querySelector('.entry-item.selected');
   if (selected) selected.scrollIntoView({ block: 'nearest' });
@@ -395,7 +398,7 @@ async function refreshFeeds() {
 }
 
 async function refreshEntries() {
-  const res = await window.mfr.listEntries({ feedId: state.feedId });
+  const res = await window.mfr.listEntries({ feedId: state.feedId, query: state.query });
   state.entries = res.entries;
   renderEntries();
 }
@@ -1042,6 +1045,27 @@ function init() {
     if (event.target.id === 'export-modal') closeExportModal(); // backdrop
   });
 
+  // Search box: debounce so typing stays responsive, and below two
+  // characters the list stays unfiltered — a single letter matches
+  // almost everything and would flicker on every keystroke.
+  const search = document.getElementById('entry-search');
+  let searchTimer = 0;
+  search.addEventListener('input', () => {
+    const q = search.value.trim();
+    state.query = q.length >= 2 ? q : '';
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(refreshEntries, 150);
+  });
+  search.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    search.value = '';
+    if (state.query !== '') {
+      state.query = '';
+      refreshEntries(); // the browser's own clear does not fire 'input'
+    }
+    search.blur();
+  });
+
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       // The confirmation modal sits on top of the manage dialog:
@@ -1082,6 +1106,11 @@ function init() {
       case 'r':
         event.preventDefault();
         syncNow();
+        break;
+      case '/':
+        event.preventDefault();
+        search.focus();
+        search.select();
         break;
     }
   });

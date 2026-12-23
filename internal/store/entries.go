@@ -13,15 +13,21 @@ import (
 type EntryFilter struct {
 	FeedID     int64 // 0 = every feed
 	UnreadOnly bool
-	Limit      int // 0 = unlimited
-	Offset     int
+	// Query narrows the list to entries whose title or body text
+	// matches it (FTS5: quoted prefix per term, ANDed). Empty (or
+	// whitespace-only) leaves the list unfiltered.
+	Query  string
+	Limit  int // 0 = unlimited
+	Offset int
 }
 
 // UpsertEntries inserts new entries and refreshes existing ones of the
 // feed (matched by guid). The read state of existing entries is never
 // reset by a re-sync; new rows take theirs from the entry, which is
-// how backfilled history lands as read. Fails if feedID does not
-// exist.
+// how backfilled history lands as read. Every row's search index
+// entry is rewritten in the same transaction, so a re-sync that
+// corrects a title or the content refreshes the index too. Fails if
+// feedID does not exist.
 func (s *Store) UpsertEntries(ctx context.Context, feedID int64, entries []Entry) error {
 	if len(entries) == 0 {
 		return nil
@@ -37,6 +43,17 @@ func (s *Store) UpsertEntries(ctx context.Context, feedID int64, entries []Entry
 		return fmt.Errorf("store: upsert entries: %w", err)
 	}
 	defer func() { _ = stmt.Close() }()
+	indexDel, err := tx.PrepareContext(ctx, `DELETE FROM entries_fts WHERE rowid = ?`)
+	if err != nil {
+		return fmt.Errorf("store: upsert entries: %w", err)
+	}
+	defer func() { _ = indexDel.Close() }()
+	indexPut, err := tx.PrepareContext(ctx,
+		`INSERT INTO entries_fts(rowid, title, body) VALUES (?, ?, ?)`)
+	if err != nil {
+		return fmt.Errorf("store: upsert entries: %w", err)
+	}
+	defer func() { _ = indexPut.Close() }()
 
 	for _, e := range entries {
 		// An empty guid would silently collapse distinct entries into
@@ -49,8 +66,17 @@ func (s *Store) UpsertEntries(ctx context.Context, feedID int64, entries []Entry
 			read = 1
 		}
 		args := []any{feedID, e.GUID, e.Title, e.Link, e.Author, toUnix(e.PublishedAt), e.ContentHTML, read}
-		if _, err := stmt.ExecContext(ctx, args...); err != nil {
+		var id int64
+		if err := stmt.QueryRowContext(ctx, args...).Scan(&id); err != nil {
 			return fmt.Errorf("store: upsert entry %q: %w", e.GUID, err)
+		}
+		// Delete then insert: an FTS5 rowid conflict is not an upsert
+		// target, and the pair refreshes changed titles and content.
+		if _, err := indexDel.ExecContext(ctx, id); err != nil {
+			return fmt.Errorf("store: index entry %q: %w", e.GUID, err)
+		}
+		if _, err := indexPut.ExecContext(ctx, id, e.Title, StripHTML(e.ContentHTML)); err != nil {
+			return fmt.Errorf("store: index entry %q: %w", e.GUID, err)
 		}
 	}
 	if err := tx.Commit(); err != nil {
@@ -67,6 +93,7 @@ func (s *Store) UpsertEntries(ctx context.Context, feedID int64, entries []Entry
 // and later syncs never move it — otherwise a pull-dated entry would
 // be refreshed to "now" on every sync and never leave the top of the
 // list. A feed correcting a date it already published is ignored.
+// RETURNING id feeds the search index, which keys on the entry id.
 const upsertEntrySQL = `INSERT INTO entries
 	(feed_id, guid, title, link, author, published_at, content_html, is_read)
 	VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -76,7 +103,8 @@ const upsertEntrySQL = `INSERT INTO entries
 		author = excluded.author,
 		published_at = CASE WHEN entries.published_at = 0
 			THEN excluded.published_at ELSE entries.published_at END,
-		content_html = excluded.content_html`
+		content_html = excluded.content_html
+	RETURNING id`
 
 // ListEntries returns matching entries, newest published first.
 func (s *Store) ListEntries(ctx context.Context, filter EntryFilter) ([]Entry, error) {
@@ -115,6 +143,11 @@ func listEntriesQuery(f EntryFilter) (string, []any) {
 	if f.UnreadOnly {
 		conds = append(conds, `is_read = 0`)
 	}
+	if m := searchMatch(f.Query); m != "" {
+		conds = append(conds,
+			`id IN (SELECT rowid FROM entries_fts WHERE entries_fts MATCH ?)`)
+		args = append(args, m)
+	}
 	if len(conds) > 0 {
 		b.WriteString(` WHERE ` + strings.Join(conds, ` AND `))
 	}
@@ -131,6 +164,22 @@ func listEntriesQuery(f EntryFilter) (string, []any) {
 		args = append(args, f.Offset)
 	}
 	return b.String(), args
+}
+
+// searchMatch turns a user query into an FTS5 match expression: one
+// quoted phrase-prefix per whitespace-separated term, ANDed by
+// juxtaposition ("php over" → `"php"* "over"*`). Quoting makes every
+// operator character in the input literal, so punctuation cannot turn
+// into FTS syntax; a term without tokens ("--") matches nothing
+// instead of erroring. An empty query yields "" so the caller adds no
+// condition at all.
+func searchMatch(query string) string {
+	terms := strings.Fields(query)
+	parts := make([]string, len(terms))
+	for i, t := range terms {
+		parts[i] = `"` + strings.ReplaceAll(t, `"`, `""`) + `"*`
+	}
+	return strings.Join(parts, ` `)
 }
 
 // GetEntry returns the entry with the given ID, or ErrNotFound.
