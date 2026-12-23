@@ -22,11 +22,19 @@ type repository interface {
 	ListFeeds(ctx context.Context) ([]store.Feed, error)
 	UnreadCounts(ctx context.Context) (map[int64]int, error)
 	AddFeed(ctx context.Context, d store.FeedDraft) (*store.Feed, error)
-	UpdateFeed(ctx context.Context, id int64, name, filter string) error
+	// UpdateFeed writes name, filter, folder and the content-match
+	// flag of an existing subscription.
+	UpdateFeed(ctx context.Context, id int64, name, filter string, folderID int64, filterContent bool) error
 	DeleteFeed(ctx context.Context, id int64) error
+	ListFolders(ctx context.Context) ([]store.Folder, error)
+	CreateFolder(ctx context.Context, parentID int64, name string) (*store.Folder, error)
+	RenameFolder(ctx context.Context, id int64, name string) error
+	DeleteFolder(ctx context.Context, id int64) (int64, error)
+	CountFolderFeeds(ctx context.Context, id int64) (int64, error)
 	ListEntries(ctx context.Context, filter store.EntryFilter) ([]store.Entry, error)
 	GetEntry(ctx context.Context, id int64) (*store.Entry, error)
 	MarkRead(ctx context.Context, ids []int64, read bool) error
+	MarkFeedRead(ctx context.Context, feedID int64) error
 	SetStarred(ctx context.Context, id int64, starred bool) error
 }
 
@@ -101,6 +109,8 @@ func (a *API) Dispatch(method string, args ...json.RawMessage) (any, error) {
 		return a.getEntry(id)
 	case "addFeed":
 		var url, name, filter string
+		var folderID int64
+		var filterContent bool
 		if err := decodeArg(args, 0, &url); err != nil {
 			return nil, err
 		}
@@ -110,10 +120,17 @@ func (a *API) Dispatch(method string, args ...json.RawMessage) (any, error) {
 		if err := decodeArg(args, 2, &filter); err != nil {
 			return nil, err
 		}
-		return a.addFeed(url, name, filter)
+		if err := decodeArg(args, 3, &folderID); err != nil {
+			return nil, err
+		}
+		if err := decodeArg(args, 4, &filterContent); err != nil {
+			return nil, err
+		}
+		return a.addFeed(url, name, filter, folderID, filterContent)
 	case "updateFeed":
-		var id int64
+		var id, folderID int64
 		var name, filter string
+		var filterContent bool
 		if err := decodeArg(args, 0, &id); err != nil {
 			return nil, err
 		}
@@ -123,13 +140,53 @@ func (a *API) Dispatch(method string, args ...json.RawMessage) (any, error) {
 		if err := decodeArg(args, 2, &filter); err != nil {
 			return nil, err
 		}
-		return a.updateFeed(id, name, filter)
+		if err := decodeArg(args, 3, &folderID); err != nil {
+			return nil, err
+		}
+		if err := decodeArg(args, 4, &filterContent); err != nil {
+			return nil, err
+		}
+		return a.updateFeed(id, name, filter, folderID, filterContent)
 	case "removeFeed":
 		var id int64
 		if err := decodeArg(args, 0, &id); err != nil {
 			return nil, err
 		}
 		return a.removeFeed(id)
+	case "listFolders":
+		return a.listFolders()
+	case "createFolder":
+		var parentID int64
+		var name string
+		if err := decodeArg(args, 0, &parentID); err != nil {
+			return nil, err
+		}
+		if err := decodeArg(args, 1, &name); err != nil {
+			return nil, err
+		}
+		return a.createFolder(parentID, name)
+	case "renameFolder":
+		var id int64
+		var name string
+		if err := decodeArg(args, 0, &id); err != nil {
+			return nil, err
+		}
+		if err := decodeArg(args, 1, &name); err != nil {
+			return nil, err
+		}
+		return a.renameFolder(id, name)
+	case "deleteFolder":
+		var id int64
+		if err := decodeArg(args, 0, &id); err != nil {
+			return nil, err
+		}
+		return a.deleteFolder(id)
+	case "countFolderFeeds":
+		var id int64
+		if err := decodeArg(args, 0, &id); err != nil {
+			return nil, err
+		}
+		return a.countFolderFeeds(id)
 	case "markRead":
 		var ids []int64
 		var read bool
@@ -140,6 +197,12 @@ func (a *API) Dispatch(method string, args ...json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return a.markRead(ids, read)
+	case "markFeedRead":
+		var id int64
+		if err := decodeArg(args, 0, &id); err != nil {
+			return nil, err
+		}
+		return a.markFeedRead(id)
 	case "starEntry":
 		var id int64
 		var starred bool

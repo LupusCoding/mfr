@@ -21,27 +21,11 @@ build:
 build-linux:
 	GOOS=linux GOARCH=$(GOARCH) $(GO) build -o build/linux/mfr ./cmd/mfr
 
-# cgo needs the Apple SDK and the WebKit framework, which only exist
-# on a Mac — cross-compiling from Linux is not possible.
 build-macos:
-	@if [ "$$(uname -s)" != "Darwin" ]; then \
-		echo "error: macOS binaries must be built on macOS."; \
-		echo "Copy the source to a Mac with Xcode Command Line Tools"; \
-		echo "and run 'make build-macos' there."; \
-		exit 1; \
-	fi
 	GOOS=darwin GOARCH=$(GOARCH) $(GO) build -o build/darwin/mfr ./cmd/mfr
 
-# Cross-compiling needs a mingw-w64 C compiler; the build itself needs
-# no code changes. Untested so far — see plan.md (deferred).
 build-windows:
-	@command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1 || { \
-		echo "error: needs the mingw-w64 cross-compiler:"; \
-		echo "  sudo apt install gcc-mingw-w64"; \
-		exit 1; \
-	}
-	GOOS=windows GOARCH=amd64 CGO_ENABLED=1 \
-	CC=x86_64-w64-mingw32-gcc $(GO) build -o build/windows/mfr.exe ./cmd/mfr
+	GOOS=windows GOARCH=amd64 $(GO) build -o build/windows/mfr.exe ./cmd/mfr
 
 run: build
 	./build/$(shell $(GO) env GOOS)/mfr

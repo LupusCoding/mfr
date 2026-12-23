@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,7 +27,11 @@ type Feed struct {
 	Name string // user-set display name; empty falls back to Title
 	// Filter is include-only: only entries whose title contains it
 	// (case-insensitive substring) are stored. Empty keeps everything.
-	Filter        string
+	Filter string
+	// FilterContent widens the match to the entry's tag-stripped
+	// content as well. Off (the column default) matches the title
+	// only, exactly like before this option existed.
+	FilterContent bool
 	Title         string
 	SiteURL       string
 	LastFetchedAt time.Time // zero if never fetched
@@ -36,6 +41,9 @@ type Feed struct {
 	// window cannot flood the list with old unread entries. Zero if
 	// the feed has no dated entries yet (its full history loads).
 	Watermark time.Time
+	// FolderID is the folder holding the feed; RootFolderID for
+	// feeds the user placed nowhere ("no folder" in the dialog).
+	FolderID int64
 }
 
 // Entry is a single article within a feed.
@@ -64,6 +72,12 @@ type Store struct {
 // "filter" is quoted because it is a SQLite keyword (the FILTER clause
 // of aggregate and window functions).
 var schema = []string{
+	`CREATE TABLE IF NOT EXISTS folders (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL,
+		parent_id INTEGER REFERENCES folders(id),
+		UNIQUE(parent_id, name)
+	)`,
 	`CREATE TABLE IF NOT EXISTS feeds (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		url TEXT NOT NULL,
@@ -74,7 +88,9 @@ var schema = []string{
 		last_fetched_at INTEGER,
 		last_error TEXT NOT NULL DEFAULT '',
 		watermark INTEGER NOT NULL DEFAULT 0,
-		UNIQUE(url, name, "filter")
+		folder_id INTEGER NOT NULL DEFAULT 1,
+		filter_content INTEGER NOT NULL DEFAULT 0,
+		UNIQUE(url, name, "filter", filter_content)
 	)`,
 	`CREATE TABLE IF NOT EXISTS entries (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -91,6 +107,13 @@ var schema = []string{
 	)`,
 	`CREATE INDEX IF NOT EXISTS idx_entries_feed_published
 		ON entries(feed_id, published_at DESC)`,
+	// Search index (milestone 21): rowid is entries.id, so lookups
+	// join back to the entry. Written beside the entry upsert; the
+	// trigger keeps every delete path (prune, feed/folder cascade)
+	// consistent without Go code at each site.
+	`CREATE VIRTUAL TABLE IF NOT EXISTS entries_fts USING fts5(title, body)`,
+	`CREATE TRIGGER IF NOT EXISTS entries_fts_delete AFTER DELETE ON entries
+		BEGIN DELETE FROM entries_fts WHERE rowid = OLD.id; END`,
 }
 
 // Open opens the database at path, creating it if necessary, and ensures
@@ -128,6 +151,11 @@ func (s *Store) setup() error {
 			return fmt.Errorf("store: migrate: %w", err)
 		}
 	}
+	// Before migrate: the folder_id column added below defaults to the
+	// root row, so it must exist by then.
+	if err := s.seedRootFolder(ctx); err != nil {
+		return err
+	}
 	return s.migrate(ctx)
 }
 
@@ -148,19 +176,36 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err := s.addColumn(ctx, "entries", "starred", `starred INTEGER NOT NULL DEFAULT 0`, ""); err != nil {
 		return err
 	}
-	// Last: rebuildFeeds copies the watermark column, so it has to
-	// exist by then. Fresh databases already have the final feeds
-	// shape and skip the rebuild entirely.
-	return s.rebuildFeeds(ctx)
+	// folder_id has no REFERENCES clause: SQLite refuses to add one
+	// later ("Cannot add a REFERENCES column with non-NULL default"),
+	// and a fresh database must keep the same shape as a migrated
+	// one. The store guards the reference in code instead.
+	if err := s.addColumn(ctx, "feeds", "folder_id",
+		`folder_id INTEGER NOT NULL DEFAULT `+strconv.FormatInt(RootFolderID, 10), ""); err != nil {
+		return err
+	}
+	// Last: rebuildFeeds copies the watermark and folder_id columns,
+	// so they have to exist by then. It also performs the uniqueness
+	// change below (missing filter_content column). Fresh databases
+	// already have the final feeds shape and skip the rebuild.
+	if err := s.rebuildFeeds(ctx); err != nil {
+		return err
+	}
+	// After rebuildFeeds: it recreates feeds, never entries, so the
+	// index state is untouched either way — but running last keeps
+	// the migration order easy to read.
+	return s.backfillSearchIndex(ctx)
 }
 
 // rebuildFeeds upgrades a pre-subscription database to name/filter
-// columns with UNIQUE(url, name, filter) instead of UNIQUE(url).
-// SQLite cannot alter a table constraint, so the table is recreated
-// and its rows copied. It only runs when the name column is missing;
-// fresh databases get the final shape from schema.
+// columns, and any database whose feeds table lacks filter_content,
+// with UNIQUE(url, name, filter, filter_content) instead of
+// UNIQUE(url, name, filter). SQLite cannot alter a table constraint,
+// so the table is recreated and its rows copied. It only runs when
+// the filter_content column is missing; fresh databases get the
+// final shape from schema.
 func (s *Store) rebuildFeeds(ctx context.Context) error {
-	has, err := hasColumn(ctx, s.db, "feeds", "name")
+	has, err := hasColumn(ctx, s.db, "feeds", "filter_content")
 	if err != nil || has {
 		return err
 	}
@@ -186,8 +231,18 @@ func (s *Store) rebuildFeeds(ctx context.Context) error {
 
 // rebuildFeedsTx recreates the feeds table with the new shape and
 // copies every row, preserving row ids so entries keep pointing at
-// their feed.
+// their feed. A pre-subscription table has no name or filter columns
+// to read (they are blanked); a released database has both and must
+// keep them — only filter_content starts at its default.
 func (s *Store) rebuildFeedsTx(ctx context.Context) error {
+	hasName, err := hasColumn(ctx, s.db, "feeds", "name")
+	if err != nil {
+		return fmt.Errorf("store: migrate feeds: %w", err)
+	}
+	nameCol, filterCol := `name`, `"filter"`
+	if !hasName {
+		nameCol, filterCol = `''`, `''`
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("store: migrate feeds: %w", err)
@@ -204,12 +259,14 @@ func (s *Store) rebuildFeedsTx(ctx context.Context) error {
 			last_fetched_at INTEGER,
 			last_error TEXT NOT NULL DEFAULT '',
 			watermark INTEGER NOT NULL DEFAULT 0,
-			UNIQUE(url, name, "filter")
+			folder_id INTEGER NOT NULL DEFAULT 1,
+			filter_content INTEGER NOT NULL DEFAULT 0,
+			UNIQUE(url, name, "filter", filter_content)
 		)`,
 		`INSERT INTO feeds_migrated (id, url, name, "filter", title, site_url,
-			last_fetched_at, last_error, watermark)
-			SELECT id, url, '', '', title, site_url,
-			last_fetched_at, last_error, watermark FROM feeds`,
+			last_fetched_at, last_error, watermark, folder_id, filter_content)
+			SELECT id, url, ` + nameCol + `, ` + filterCol + `, title, site_url,
+			last_fetched_at, last_error, watermark, folder_id, 0 FROM feeds`,
 		`DROP TABLE feeds`,
 		`ALTER TABLE feeds_migrated RENAME TO feeds`,
 	} {
@@ -219,6 +276,96 @@ func (s *Store) rebuildFeedsTx(ctx context.Context) error {
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: migrate feeds: %w", err)
+	}
+	return nil
+}
+
+// backfillSearchIndex creates index rows for entries that predate the
+// search index or whose indexing was interrupted. The count comparison
+// is the fast path: a healthy database has exactly one index row per
+// entry, so the NOT EXISTS scan only runs when they differ. Missing
+// rows are stripped and inserted in batches — the store runs on a
+// single connection, so a query's rows must be read and closed before
+// the inserts can start, and batching bounds what a first run on a
+// large library holds in memory. Interrupted runs resume: the counts
+// still differ on the next Open.
+func (s *Store) backfillSearchIndex(ctx context.Context) error {
+	var entries, indexed int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT (SELECT COUNT(*) FROM entries), (SELECT COUNT(*) FROM entries_fts)`).
+		Scan(&entries, &indexed); err != nil {
+		return fmt.Errorf("store: search index: %w", err)
+	}
+	if entries == indexed {
+		return nil
+	}
+	const batch = 500
+	for {
+		var missing []searchRow
+		rows, err := s.db.QueryContext(ctx,
+			`SELECT id, title, content_html FROM entries e
+			 WHERE NOT EXISTS (SELECT 1 FROM entries_fts f WHERE f.rowid = e.id)
+			 ORDER BY id LIMIT ?`, batch)
+		if err != nil {
+			return fmt.Errorf("store: search index scan: %w", err)
+		}
+		for rows.Next() {
+			var (
+				p    searchRow
+				html string
+			)
+			if err := rows.Scan(&p.id, &p.title, &html); err != nil {
+				_ = rows.Close()
+				return fmt.Errorf("store: search index scan: %w", err)
+			}
+			p.body = StripHTML(html)
+			missing = append(missing, p)
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("store: search index scan: %w", err)
+		}
+		if err := rows.Close(); err != nil {
+			return fmt.Errorf("store: search index scan: %w", err)
+		}
+		if len(missing) == 0 {
+			return nil
+		}
+		if err := s.insertSearchRows(ctx, missing); err != nil {
+			return err
+		}
+	}
+}
+
+// searchRow is one backfill unit: an entry's id and the text the
+// search index stores for it.
+type searchRow struct {
+	id    int64
+	title string
+	body  string
+}
+
+// insertSearchRows writes one batch of backfill rows in a single
+// transaction, so a crash leaves either the whole batch or none of it.
+func (s *Store) insertSearchRows(ctx context.Context, rows []searchRow) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: search index backfill: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	stmt, err := tx.PrepareContext(ctx,
+		`INSERT INTO entries_fts(rowid, title, body) VALUES (?, ?, ?)`)
+	if err != nil {
+		return fmt.Errorf("store: search index backfill: %w", err)
+	}
+	defer func() { _ = stmt.Close() }()
+	for _, r := range rows {
+		if _, err := stmt.ExecContext(ctx, r.id, r.title, r.body); err != nil {
+			return fmt.Errorf("store: search index backfill: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: search index backfill: %w", err)
 	}
 	return nil
 }

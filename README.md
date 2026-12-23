@@ -3,15 +3,16 @@
 A single-binary desktop feed reader with a native window (WebView) and an
 embedded HTML/JS UI. No server, no frontend build step.
 
+Documentation:
+
+- [docs/manual.md](docs/manual.md) — user manual: panes, dialogs,
+  settings, shortcuts, where data lives, known limitations.
+- [docs/concepts/](docs/concepts/) — drafts of features planned for
+  after v1.
+
 ## Build
 
-Requires GTK3 and WebKitGTK development libraries:
-
-    sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
-
-Ubuntu 26.04+ no longer ships `webkit2gtk-4.0`, which `webview_go` expects
-via pkg-config — use the bundled compatibility shim. The Makefile puts it
-on `PKG_CONFIG_PATH` for you:
+Available make commands
 
     make build     # host OS binary -> build/<os>/mfr
     make check     # gofmt + vet + JS syntax + tests + coverage + build
@@ -19,15 +20,32 @@ on `PKG_CONFIG_PATH` for you:
     make cover     # coverage over ./internal/... (gate: >= 70%)
     make run       # build and start
 
-Other targets: `build-linux`, `build-macos`, `build-windows`, `vet`,
-`fmt`, `js`, `clean`. Cross-arch builds take `GOARCH`, e.g.
+specific os targets: `build-linux`, `build-macos`, `build-windows`. Cross-arch builds take `GOARCH`, e.g.
 `make build-linux GOARCH=arm64`.
+
+Binaries are written to `build/{os}/{binary}` — e.g. `build/linux/mfr`.
 
 Without make:
 
-    PKG_CONFIG_PATH=$PWD/build/pkgconfig go build -o build/$(go env GOOS)/mfr ./cmd/mfr
+```bash
+PKG_CONFIG_PATH=$PWD/build/pkgconfig go build -o build/$(go env GOOS)/mfr ./cmd/mfr
+```
 
-Binaries are written to `build/{os}/{binary}` — e.g. `build/linux/mfr`.
+### Linux
+
+Requires GTK3 and WebKitGTK development libraries:
+
+```bash
+sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+```
+
+Ubuntu 26.04+ no longer ships `webkit2gtk-4.0`, which `webview_go` expects
+via pkg-config — use the bundled compatibility shim. The Makefile puts it
+on `PKG_CONFIG_PATH` for you.
+
+```bash
+make build-linux
+```
 
 ### macOS
 
@@ -36,17 +54,22 @@ needs the Apple SDK plus the WebKit framework, so a Linux machine cannot
 cross-compile them. On a Mac with the Xcode Command Line Tools
 (`xcode-select --install`), clone the repository and run
 
-    make build-macos        # -> build/darwin/mfr
+```bash
+make build-macos
+```
 
 The pkg-config shim is Linux-only and unnecessary on macOS.
 
-### Windows (deferred)
+### Windows
 
-Cross-compiling windows/amd64 from Linux needs a mingw-w64 C compiler
-(`sudo apt install gcc-mingw-w64`); no code changes are required, but the
-build has never been run — Windows stays on the deferred list in
-plan.md. `make build-windows` fails with that hint when the compiler is
-missing.
+Cross-compiling windows/amd64 from Linux needs a mingw-w64 C/C++ compiler
+(`sudo apt install gcc-mingw-w64 g++-mingw-w64-x86-64`); 
+
+```bash
+make build-windows
+```
+
+! Windows build not tested yet.
 
 ## Configuration
 
@@ -54,7 +77,9 @@ Settings live in `~/.config/mfr/config.json` (or
 `$XDG_CONFIG_HOME/mfr/config.json`) and can be edited in the app via
 the gear button in the header — changes apply immediately, no restart:
 
-    {"syncIntervalMinutes": 30, "retentionDays": 45}
+```json
+{"syncIntervalMinutes": 30, "retentionDays": 45}
+```
 
 - `syncIntervalMinutes` — background sync interval (default 15).
 - `retentionDays` — entries older than this are deleted on every

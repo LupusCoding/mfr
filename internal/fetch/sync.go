@@ -134,7 +134,7 @@ func (s *Syncer) syncFeed(ctx context.Context, f store.Feed, cutoff time.Time) e
 	// feed has published, so clearing a filter later cannot flood the
 	// list with the entries it hid.
 	newest := newestPublished(parsed.Entries)
-	entries := matchingFilter(parsed.Entries, f.Filter)
+	entries := matchingFilter(parsed.Entries, f.Filter, f.FilterContent)
 	if !s.loadOld() && !f.Watermark.IsZero() {
 		entries = newerThanWatermark(entries, f.Watermark)
 	}
@@ -154,18 +154,20 @@ func (s *Syncer) syncFeed(ctx context.Context, f store.Feed, cutoff time.Time) e
 	return nil
 }
 
-// matchingFilter applies the feed's include-only title filter: keep
-// an entry when its title contains the filter text, ignoring case.
+// matchingFilter applies the feed's include-only filter: keep an
+// entry when its title contains the filter text, ignoring case —
+// and, with filterContent set, when its tag-stripped content does.
 // An empty filter keeps everything. This runs at store time, so it
 // never deletes entries that are already in the database.
-func matchingFilter(entries []store.Entry, filter string) []store.Entry {
+func matchingFilter(entries []store.Entry, filter string, filterContent bool) []store.Entry {
 	if filter == "" {
 		return entries
 	}
 	needle := strings.ToLower(filter)
 	kept := make([]store.Entry, 0, len(entries))
 	for _, e := range entries {
-		if strings.Contains(strings.ToLower(e.Title), needle) {
+		if strings.Contains(strings.ToLower(e.Title), needle) ||
+			(filterContent && strings.Contains(strings.ToLower(store.StripHTML(e.ContentHTML)), needle)) {
 			kept = append(kept, e)
 		}
 	}

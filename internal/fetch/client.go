@@ -57,6 +57,13 @@ func (c *Client) Fetch(ctx context.Context, url string) (*ParsedFeed, error) {
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
+		// Cloudflare marks its bot-challenge responses with the
+		// cf-mitigated header; a bare 403 reads like a missing page
+		// when the real cause is protection that needs a browser to
+		// solve.
+		if resp.Header.Get("cf-mitigated") != "" {
+			return nil, fmt.Errorf("fetch: %s: blocked by Cloudflare bot protection", url)
+		}
 		return nil, fmt.Errorf("fetch: %s: unexpected status %s", url, resp.Status)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFeedSize))

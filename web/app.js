@@ -6,12 +6,20 @@
 const rpc = window.mfr;
 window.mfr = {
   listFeeds: () => rpc('listFeeds'),
+  listFolders: () => rpc('listFolders'),
   listEntries: (filter) => rpc('listEntries', filter || {}),
   getEntry: (id) => rpc('getEntry', id),
-  addFeed: (url, name, filter) => rpc('addFeed', url, name, filter),
-  updateFeed: (id, name, filter) => rpc('updateFeed', id, name, filter),
+  addFeed: (url, name, filter, folderId, filterContent) =>
+    rpc('addFeed', url, name, filter, folderId || 0, !!filterContent),
+  updateFeed: (id, name, filter, folderId, filterContent) =>
+    rpc('updateFeed', id, name, filter, folderId || 0, !!filterContent),
   removeFeed: (id) => rpc('removeFeed', id),
+  createFolder: (parentId, name) => rpc('createFolder', parentId, name),
+  renameFolder: (id, name) => rpc('renameFolder', id, name),
+  deleteFolder: (id) => rpc('deleteFolder', id),
+  countFolderFeeds: (id) => rpc('countFolderFeeds', id),
   markRead: (ids, read) => rpc('markRead', ids, read),
+  markFeedRead: (feedId) => rpc('markFeedRead', feedId),
   starEntry: (id, starred) => rpc('starEntry', id, starred),
   openExternal: (url) => rpc('openExternal', url),
   syncNow: () => rpc('syncNow'),
@@ -25,12 +33,17 @@ window.mfr = {
 
 const state = {
   feeds: [],
+  folders: [], // {id, parentId, name}; the invisible root is not listed
+  rootId: 1, // id of the root folder, from listFolders
+  collapsed: new Set(), // folder ids collapsed this session; default expanded
   entries: [],
   feedId: 0, // 0 = all feeds
+  query: '', // active entry search over the current view; '' = plain list
   entryId: 0, // currently open entry
   currentEntry: null, // detail of the open entry (from getEntry)
   lastSyncAt: 0, // epoch ms of the last reported sync
   feedModalId: 0, // 0 = add mode, otherwise the feed being edited
+  filterContentByDefault: false, // settings default, pre-checks the box in add mode
 };
 
 // --- theme ---------------------------------------------------------
@@ -63,14 +76,17 @@ async function cycleTheme() {
   }
 }
 
-// loadTheme applies the saved theme once the settings are in. It is
-// cosmetic: a failure leaves the system theme in effect.
-async function loadTheme() {
+// loadSettings applies the saved theme once the settings are in and
+// caches the content-filter default the feed dialog pre-checks in
+// add mode. A failure leaves the system theme in effect and the
+// default off — both are safe fallbacks, so it never retries.
+async function loadSettings() {
   try {
     const res = await window.mfr.settingsGet();
     if (!themePicked && res.theme) applyTheme(res.theme);
+    state.filterContentByDefault = !!res.filterContentByDefault;
   } catch (err) {
-    // stays on the system theme
+    // stays on the system theme, default off
   }
 }
 
@@ -104,60 +120,196 @@ function displayName(feed) {
   return feed.name || feed.title || feed.url;
 }
 
+// byDisplayName and byFolderName order the sidebar tree: feeds and
+// folders are listed alphabetically at every level.
+function byDisplayName(a, b) {
+  return displayName(a).toLowerCase().localeCompare(displayName(b).toLowerCase());
+}
+
+function byFolderName(a, b) {
+  return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+}
+
+// foldersIn lists a level's folders, alphabetically.
+function foldersIn(parentId) {
+  return state.folders.filter((f) => f.parentId === parentId).sort(byFolderName);
+}
+
+// rootFeeds lists the feeds placed nowhere: their folder is the
+// root, or a folder that no longer exists — a feed must never fall
+// out of the sidebar.
+function rootFeeds() {
+  const known = new Set(state.folders.map((f) => f.id));
+  return state.feeds.filter((f) => !known.has(f.folderId)).sort(byDisplayName);
+}
+
+function feedsIn(folderId) {
+  return state.feeds.filter((f) => f.folderId === folderId).sort(byDisplayName);
+}
+
+// folderUnreadSet marks the folder rows whose subtree holds an
+// unread feed: the folder itself and, one level up, its parent — a
+// dot shows where new entries wait without counting them twice.
+function folderUnreadSet() {
+  const byID = new Map(state.folders.map((f) => [f.id, f]));
+  const unread = new Set();
+  for (const feed of state.feeds) {
+    if (feed.unread <= 0) continue;
+    const folder = byID.get(feed.folderId);
+    if (!folder) continue; // root feeds have no folder row
+    unread.add(folder.id);
+    if (folder.parentId !== state.rootId) unread.add(folder.parentId);
+  }
+  return unread;
+}
+
+function feedRow(feed) {
+  const li = document.createElement('li');
+  li.className = 'feed-item' + (feed.id === state.feedId ? ' selected' : '');
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'feed-btn';
+  btn.addEventListener('click', () => selectFeed(feed.id));
+
+  // A failed feed gets a warning mark and a muted name — no
+  // underline, which would read as a hyperlink. The row's tooltip
+  // carries the error text itself.
+  if (feed.lastError) {
+    li.classList.add('feed-error');
+    li.title = feed.lastError;
+    const mark = document.createElement('span');
+    mark.className = 'feed-error-mark';
+    mark.textContent = '\u26A0';
+    btn.appendChild(mark);
+  }
+
+  const name = document.createElement('span');
+  name.className = 'feed-name';
+  name.textContent = displayName(feed);
+  btn.appendChild(name);
+
+  if (feed.unread > 0) {
+    const badge = document.createElement('span');
+    badge.className = 'feed-unread';
+    badge.textContent = String(feed.unread);
+    btn.appendChild(badge);
+  }
+  li.appendChild(btn);
+
+  const edit = document.createElement('button');
+  edit.type = 'button';
+  edit.className = 'feed-edit';
+  edit.textContent = '\u270E';
+  edit.title = t('feeds.edit');
+  edit.addEventListener('click', () => openFeedModal(feed));
+  li.appendChild(edit);
+
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'feed-remove';
+  remove.textContent = '\u00D7';
+  remove.title = t('feeds.remove');
+  remove.addEventListener('click', () => removeFeed(feed.id));
+  li.appendChild(remove);
+
+  return li;
+}
+
+// folderRow builds a folder's own row. Clicking it collapses or
+// expands the folder — folders are pure grouping, never a selection,
+// so the row carries no unread badge of its own beyond the dot.
+function folderRow(folder, unread) {
+  const li = document.createElement('li');
+  li.className = 'folder-item';
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'folder-btn';
+  const open = !state.collapsed.has(folder.id);
+  btn.setAttribute('aria-expanded', String(open));
+
+  const arrow = document.createElement('span');
+  arrow.className = 'folder-arrow';
+  arrow.textContent = open ? '\u25BE' : '\u25B8';
+  btn.appendChild(arrow);
+
+  if (unread.has(folder.id)) {
+    const dot = document.createElement('span');
+    dot.className = 'folder-dot';
+    btn.appendChild(dot);
+  }
+
+  const name = document.createElement('span');
+  name.className = 'folder-name';
+  name.textContent = folder.name;
+  btn.appendChild(name);
+
+  btn.addEventListener('click', () => toggleFolder(folder.id));
+  li.appendChild(btn);
+  return li;
+}
+
+// appendFolder adds a folder row and, unless it is collapsed, its
+// children beneath it: feeds first, then subfolders, each
+// alphabetically — one nesting level below root.
+function appendFolder(parent, folder, unread) {
+  const li = folderRow(folder, unread);
+  if (!state.collapsed.has(folder.id)) {
+    const children = document.createElement('ul');
+    children.className = 'folder-children';
+    for (const feed of feedsIn(folder.id)) children.appendChild(feedRow(feed));
+    for (const sub of foldersIn(folder.id)) appendFolder(children, sub, unread);
+    li.appendChild(children);
+  }
+  parent.appendChild(li);
+}
+
+function toggleFolder(id) {
+  if (state.collapsed.has(id)) state.collapsed.delete(id);
+  else state.collapsed.add(id); // session-only: folders reopen expanded
+  renderFeeds();
+}
+
 function renderFeeds() {
   const list = document.getElementById('feed-list');
   list.textContent = '';
-  for (const feed of state.feeds) {
-    const li = document.createElement('li');
-    li.className = 'feed-item' + (feed.id === state.feedId ? ' selected' : '');
-    if (feed.lastError) {
-      li.classList.add('feed-error');
-      li.title = feed.lastError;
-    }
-
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'feed-btn';
-    btn.addEventListener('click', () => selectFeed(feed.id));
-
-    const name = document.createElement('span');
-    name.className = 'feed-name';
-    name.textContent = displayName(feed);
-    btn.appendChild(name);
-
-    if (feed.unread > 0) {
-      const badge = document.createElement('span');
-      badge.className = 'feed-unread';
-      badge.textContent = String(feed.unread);
-      btn.appendChild(badge);
-    }
-    li.appendChild(btn);
-
-    const edit = document.createElement('button');
-    edit.type = 'button';
-    edit.className = 'feed-edit';
-    edit.textContent = '\u270E';
-    edit.title = t('feeds.edit');
-    edit.addEventListener('click', () => openFeedModal(feed));
-    li.appendChild(edit);
-
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'feed-remove';
-    remove.textContent = '\u00D7';
-    remove.title = t('feeds.remove');
-    remove.addEventListener('click', () => removeFeed(feed.id));
-    li.appendChild(remove);
-
-    list.appendChild(li);
-  }
+  const unread = folderUnreadSet();
+  for (const feed of rootFeeds()) list.appendChild(feedRow(feed));
+  for (const folder of foldersIn(state.rootId)) appendFolder(list, folder, unread);
   document.getElementById('feeds-empty').hidden = state.feeds.length > 0;
+}
+
+// errorReason trims the redundant "fetch: <url>: " prefix from a
+// stored error: inside the feed's own list the URL already sits in
+// the heading. Anything else is shown as stored.
+function errorReason(feed) {
+  const prefix = 'fetch: ' + feed.url + ': ';
+  return feed.lastError.indexOf(prefix) === 0
+    ? feed.lastError.slice(prefix.length)
+    : feed.lastError;
+}
+
+// renderSyncError states why the open feed's last sync failed,
+// right under the heading. It reads feed.lastError, so the store
+// clearing the error on a successful sync hides the line again —
+// no extra plumbing; the sidebar hover tooltip keeps the raw text.
+function renderSyncError(feed) {
+  const box = document.getElementById('entries-error');
+  const reason = feed && feed.lastError;
+  box.hidden = !reason;
+  if (reason) {
+    box.textContent = '\u26A0 ' + t('sync.failed') + ': ' + errorReason(feed);
+  }
 }
 
 function renderEntries() {
   const heading = document.getElementById('entries-heading');
   const active = state.feeds.find((f) => f.id === state.feedId);
   heading.textContent = state.feedId === 0 ? t('feeds.all') : displayName(active);
+  renderSyncError(active);
+  // All feeds has no single opened feed to act on.
+  document.getElementById('mark-feed-read-btn').hidden = state.feedId === 0;
 
   const list = document.getElementById('entry-list');
   list.textContent = '';
@@ -187,7 +339,9 @@ function renderEntries() {
     li.append(title, meta);
     list.appendChild(li);
   }
-  document.getElementById('entries-empty').hidden = state.entries.length > 0;
+  const empty = document.getElementById('entries-empty');
+  empty.textContent = state.query ? t('entries.noMatches') : t('entries.empty');
+  empty.hidden = state.entries.length > 0;
 
   const selected = list.querySelector('.entry-item.selected');
   if (selected) selected.scrollIntoView({ block: 'nearest' });
@@ -233,13 +387,18 @@ function updateReaderActions() {
 // --- actions -------------------------------------------------------
 
 async function refreshFeeds() {
-  const res = await window.mfr.listFeeds();
-  state.feeds = res.feeds;
+  const [feedsRes, foldersRes] = await Promise.all([
+    window.mfr.listFeeds(),
+    window.mfr.listFolders(),
+  ]);
+  state.feeds = feedsRes.feeds;
+  state.folders = foldersRes.folders || [];
+  state.rootId = foldersRes.rootId || state.rootId;
   renderFeeds();
 }
 
 async function refreshEntries() {
-  const res = await window.mfr.listEntries({ feedId: state.feedId });
+  const res = await window.mfr.listEntries({ feedId: state.feedId, query: state.query });
   state.entries = res.entries;
   renderEntries();
 }
@@ -328,6 +487,24 @@ async function toggleRead() {
   }
 }
 
+// markFeedRead flips every unread row of the open feed in one click.
+// Badges and rows reload from the store — both change server-side,
+// unlike toggleRead's local flip.
+async function markFeedRead() {
+  if (state.feedId === 0) return; // All feeds has no single target
+  try {
+    await window.mfr.markFeedRead(state.feedId);
+    if (state.currentEntry && state.currentEntry.feedId === state.feedId) {
+      state.currentEntry.isRead = true;
+      updateReaderActions(); // the reader button must follow
+    }
+    await refreshFeeds();
+    await refreshEntries();
+  } catch (err) {
+    toast('toast.markFailed');
+  }
+}
+
 // toggleStar flags the open entry as worth keeping: the star shows
 // instead of the unread dot and shields the entry from pruning.
 async function toggleStar() {
@@ -399,6 +576,36 @@ async function exportOPML() {
 // mode the URL is read-only: watermark and read state belong to the
 // subscription, so changing it would silently start a new feed.
 
+// fillFolderSelect fills the feed dialog's folder picker: "No
+// folder" first, then every top-level folder with its subfolders in
+// an optgroup. Root feeds and feeds whose folder vanished both land
+// on "No folder".
+function fillFolderSelect(select, selectedId) {
+  select.textContent = '';
+  const none = document.createElement('option');
+  none.value = '0';
+  none.textContent = t('feeds.noFolder');
+  select.appendChild(none);
+  for (const top of foldersIn(state.rootId)) {
+    const group = document.createElement('optgroup');
+    group.label = top.name;
+    const self = document.createElement('option');
+    self.value = String(top.id);
+    self.textContent = top.name;
+    group.appendChild(self);
+    for (const sub of foldersIn(top.id)) {
+      const opt = document.createElement('option');
+      opt.value = String(sub.id);
+      opt.textContent = sub.name;
+      group.appendChild(opt);
+    }
+    select.appendChild(group);
+  }
+  const want = selectedId && selectedId !== state.rootId ? String(selectedId) : '0';
+  select.value = want;
+  if (select.selectedIndex < 0) select.value = '0';
+}
+
 function openFeedModal(feed) {
   state.feedModalId = feed ? feed.id : 0;
   const editing = !!feed;
@@ -407,9 +614,24 @@ function openFeedModal(feed) {
   url.value = feed ? feed.url : '';
   url.readOnly = editing;
   document.getElementById('feed-modal-name').value = feed ? feed.name || '' : '';
+  fillFolderSelect(document.getElementById('feed-modal-folder'), feed ? feed.folderId : 0);
   document.getElementById('feed-modal-filter').value = feed ? feed.filter || '' : '';
+  // Add mode pre-checks the box when the settings default is on;
+  // edit mode always shows the stored per-feed flag.
+  document.getElementById('feed-modal-filter-content').checked =
+    editing ? !!feed.filterContent : state.filterContentByDefault;
+  updateFilterContentEnabled();
   document.getElementById('feed-modal').hidden = false;
   (editing ? document.getElementById('feed-modal-name') : url).focus();
+}
+
+// updateFilterContentEnabled greys the content-match box while the
+// filter field is empty: there is no text to match content against.
+// The checked value is kept, so retyping the filter restores the
+// user's choice instead of silently clearing it on save.
+function updateFilterContentEnabled() {
+  const hasFilter = document.getElementById('feed-modal-filter').value.trim() !== '';
+  document.getElementById('feed-modal-filter-content').disabled = !hasFilter;
 }
 
 function closeFeedModal() {
@@ -421,10 +643,12 @@ async function saveFeedModal(event) {
   const url = document.getElementById('feed-modal-url').value.trim();
   const name = document.getElementById('feed-modal-name').value.trim();
   const filter = document.getElementById('feed-modal-filter').value.trim();
+  const folderId = Number(document.getElementById('feed-modal-folder').value) || 0;
+  const filterContent = document.getElementById('feed-modal-filter-content').checked;
   const editing = state.feedModalId;
   try {
-    if (editing) await window.mfr.updateFeed(editing, name, filter);
-    else await window.mfr.addFeed(url, name, filter);
+    if (editing) await window.mfr.updateFeed(editing, name, filter, folderId, filterContent);
+    else await window.mfr.addFeed(url, name, filter, folderId, filterContent);
     closeFeedModal();
     await refreshFeeds();
     renderEntries(); // the heading may show the renamed feed
@@ -447,6 +671,222 @@ function duplicateSubscription(err) {
   return msg.indexOf('feed already exists') !== -1;
 }
 
+// --- folders modal --------------------------------------------------
+// Create, rename, and delete live in one dialog off the sidebar.
+// Renaming edits inline in the list; deleting always goes through
+// the confirmation modal, which shows the feed count first.
+
+let pendingDeleteId = 0; // folder awaiting confirmation, 0 = none
+
+// duplicateFolder recognizes the store's ErrFolderExists the same
+// way duplicateSubscription does: the bridge delivers errors as
+// text, and TestDispatch_CreateFolder_Duplicate_ErrorMessage-
+// RecognizableByUI pins the phrase on the Go side.
+function duplicateFolder(err) {
+  const msg = String((err && err.message) || err);
+  return msg.indexOf('folder already exists') !== -1;
+}
+
+function openFoldersModal() {
+  renderFoldersManage();
+  fillFolderParentSelect();
+  document.getElementById('folders-modal').hidden = false;
+  document.getElementById('folder-name').focus();
+}
+
+function closeFoldersModal() {
+  document.getElementById('folders-modal').hidden = true;
+}
+
+function closeFolderConfirm() {
+  document.getElementById('folder-confirm-modal').hidden = true;
+  pendingDeleteId = 0;
+}
+
+// reloadFolderUI refreshes the sidebar tree and everything the open
+// manage dialog shows after a folder changed.
+async function reloadFolderUI() {
+  await refreshFeeds();
+  renderFoldersManage();
+  fillFolderParentSelect();
+}
+
+function renderFoldersManage() {
+  const list = document.getElementById('folders-list');
+  list.textContent = '';
+  for (const top of foldersIn(state.rootId)) {
+    list.appendChild(manageRow(top, false));
+    for (const sub of foldersIn(top.id)) list.appendChild(manageRow(sub, true));
+  }
+  document.getElementById('folders-empty').hidden = state.folders.length > 0;
+}
+
+function manageRow(folder, nested) {
+  const li = document.createElement('li');
+  li.className = 'folder-manage-item' + (nested ? ' nested' : '');
+
+  const name = document.createElement('span');
+  name.className = 'folder-manage-name';
+  name.textContent = folder.name;
+  li.appendChild(name);
+
+  const rename = document.createElement('button');
+  rename.type = 'button';
+  rename.className = 'btn';
+  rename.textContent = t('folders.rename');
+  rename.addEventListener('click', () => beginRename(folder, li));
+  li.appendChild(rename);
+
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'btn';
+  remove.textContent = t('folders.delete');
+  remove.addEventListener('click', () => askDeleteFolder(folder));
+  li.appendChild(remove);
+
+  return li;
+}
+
+// beginRename swaps the row's label for an input: Enter or the
+// check saves, Escape or the cross cancels, both staying inside the
+// dialog.
+function beginRename(folder, li) {
+  li.textContent = '';
+  li.classList.add('renaming');
+
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.value = folder.name;
+  input.className = 'folder-rename-input';
+  li.appendChild(input);
+
+  const save = document.createElement('button');
+  save.type = 'button';
+  save.className = 'btn';
+  save.textContent = '\u2713';
+  save.title = t('common.save');
+  li.appendChild(save);
+
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'btn';
+  cancel.textContent = '\u2717';
+  cancel.title = t('common.cancel');
+  li.appendChild(cancel);
+
+  const done = () => renderFoldersManage();
+
+  const submit = async () => {
+    const name = input.value.trim();
+    if (!name || name === folder.name) {
+      done();
+      return;
+    }
+    try {
+      await window.mfr.renameFolder(folder.id, name);
+    } catch (err) {
+      toast(duplicateFolder(err) ? 'folders.exists' : 'folders.renameFailed');
+    }
+    done();
+  };
+
+  save.addEventListener('click', submit);
+  cancel.addEventListener('click', done);
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      submit();
+    } else if (event.key === 'Escape') {
+      event.stopPropagation(); // cancel the edit, keep the dialog
+      done();
+    }
+  });
+  input.focus();
+  input.select();
+}
+
+// askDeleteFolder counts the subtree's feeds before anything is
+// removed, so the confirmation modal can say exactly what a delete
+// would take with it.
+async function askDeleteFolder(folder) {
+  let res;
+  try {
+    res = await window.mfr.countFolderFeeds(folder.id);
+  } catch (err) {
+    toast('toast.loadFailed');
+    return;
+  }
+  pendingDeleteId = folder.id;
+  const text =
+    res.feeds === 0
+      ? t('folders.deleteConfirmEmpty', { name: folder.name })
+      : res.feeds === 1
+        ? t('folders.deleteConfirmOne', { name: folder.name })
+        : t('folders.deleteConfirmN', { name: folder.name, n: res.feeds });
+  document.getElementById('folder-confirm-text').textContent = text;
+  document.getElementById('folder-confirm-modal').hidden = false;
+  document.getElementById('folder-confirm-cancel').focus();
+}
+
+async function confirmDeleteFolder() {
+  const id = pendingDeleteId;
+  if (!id) return;
+  try {
+    await window.mfr.deleteFolder(id);
+  } catch (err) {
+    toast('folders.deleteFailed'); // nothing changed; stay open
+    return;
+  }
+  closeFolderConfirm();
+  await refreshFeeds(); // the sidebar loses the folder and its feeds
+  // The open selection may have been one of the deleted feeds: reset
+  // it before refreshEntries, or the heading would look up a feed
+  // that is gone.
+  if (state.feedId !== 0 && !state.feeds.some((f) => f.id === state.feedId)) {
+    state.feedId = 0;
+    state.entryId = 0;
+    hideReader();
+  }
+  await refreshEntries();
+  renderFoldersManage();
+  fillFolderParentSelect();
+}
+
+// fillFolderParentSelect offers top-level folders only: subfolders
+// cannot become parents, which is what keeps the tree one level deep.
+function fillFolderParentSelect() {
+  const select = document.getElementById('folder-parent');
+  const prev = select.value;
+  select.textContent = '';
+  const top = document.createElement('option');
+  top.value = '0';
+  top.textContent = t('folders.topLevel');
+  select.appendChild(top);
+  for (const folder of foldersIn(state.rootId)) {
+    const opt = document.createElement('option');
+    opt.value = String(folder.id);
+    opt.textContent = folder.name;
+    select.appendChild(opt);
+  }
+  select.value = prev || '0';
+  if (select.selectedIndex < 0) select.value = '0';
+}
+
+async function createFolderFromModal(event) {
+  event.preventDefault();
+  const name = document.getElementById('folder-name').value.trim();
+  const parentId = Number(document.getElementById('folder-parent').value) || 0;
+  if (!name) return;
+  try {
+    await window.mfr.createFolder(parentId, name);
+  } catch (err) {
+    toast(duplicateFolder(err) ? 'folders.exists' : 'folders.createFailed');
+    return;
+  }
+  document.getElementById('folder-name').value = '';
+  await reloadFolderUI();
+}
+
 // --- settings modal ------------------------------------------------
 
 // anyModalOpen reports whether a modal is in front of the app, so
@@ -455,7 +895,9 @@ function anyModalOpen() {
   return (
     !document.getElementById('settings-modal').hidden ||
     !document.getElementById('export-modal').hidden ||
-    !document.getElementById('feed-modal').hidden
+    !document.getElementById('feed-modal').hidden ||
+    !document.getElementById('folders-modal').hidden ||
+    !document.getElementById('folder-confirm-modal').hidden
   );
 }
 
@@ -466,6 +908,7 @@ async function openSettings() {
     document.getElementById('setting-interval').value = res.syncIntervalMinutes;
     document.getElementById('setting-retention').value = res.retentionDays;
     document.getElementById('setting-loadold').checked = !!res.loadOldEntries;
+    document.getElementById('setting-filter-content').checked = !!res.filterContentByDefault;
   } catch (err) {
     toast('toast.loadFailed');
     return;
@@ -484,9 +927,11 @@ async function saveSettings(event) {
     syncIntervalMinutes: Number(document.getElementById('setting-interval').value),
     retentionDays: Number(document.getElementById('setting-retention').value),
     loadOldEntries: document.getElementById('setting-loadold').checked,
+    filterContentByDefault: document.getElementById('setting-filter-content').checked,
   };
   try {
     await window.mfr.settingsSave(req);
+    state.filterContentByDefault = req.filterContentByDefault; // add mode sees it at once
     toast('settings.saved');
     closeSettings();
   } catch (err) {
@@ -553,8 +998,21 @@ function init() {
   document.getElementById('add-feed-btn').addEventListener('click', () => openFeedModal(null));
   document.getElementById('feed-form').addEventListener('submit', saveFeedModal);
   document.getElementById('feed-cancel').addEventListener('click', closeFeedModal);
+  document.getElementById('feed-modal-filter').addEventListener('input', updateFilterContentEnabled);
   document.getElementById('feed-modal').addEventListener('click', (event) => {
     if (event.target.id === 'feed-modal') closeFeedModal(); // backdrop
+  });
+
+  document.getElementById('manage-folders-btn').addEventListener('click', openFoldersModal);
+  document.getElementById('folder-create-form').addEventListener('submit', createFolderFromModal);
+  document.getElementById('folders-close').addEventListener('click', closeFoldersModal);
+  document.getElementById('folders-modal').addEventListener('click', (event) => {
+    if (event.target.id === 'folders-modal') closeFoldersModal(); // backdrop
+  });
+  document.getElementById('folder-confirm-cancel').addEventListener('click', closeFolderConfirm);
+  document.getElementById('folder-confirm-delete').addEventListener('click', confirmDeleteFolder);
+  document.getElementById('folder-confirm-modal').addEventListener('click', (event) => {
+    if (event.target.id === 'folder-confirm-modal') closeFolderConfirm(); // backdrop
   });
 
   document.getElementById('settings-btn').addEventListener('click', openSettings);
@@ -566,6 +1024,7 @@ function init() {
 
   document.getElementById('reader-star').addEventListener('click', toggleStar);
   document.getElementById('reader-unread').addEventListener('click', toggleRead);
+  document.getElementById('mark-feed-read-btn').addEventListener('click', markFeedRead);
   document.getElementById('reader-open').addEventListener('click', () => {
     openExternal(state.currentEntry ? state.currentEntry.link : '');
   });
@@ -586,8 +1045,37 @@ function init() {
     if (event.target.id === 'export-modal') closeExportModal(); // backdrop
   });
 
+  // Search box: debounce so typing stays responsive, and below two
+  // characters the list stays unfiltered — a single letter matches
+  // almost everything and would flicker on every keystroke.
+  const search = document.getElementById('entry-search');
+  let searchTimer = 0;
+  search.addEventListener('input', () => {
+    const q = search.value.trim();
+    state.query = q.length >= 2 ? q : '';
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(refreshEntries, 150);
+  });
+  search.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    search.value = '';
+    if (state.query !== '') {
+      state.query = '';
+      refreshEntries(); // the browser's own clear does not fire 'input'
+    }
+    search.blur();
+  });
+
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
+      // The confirmation modal sits on top of the manage dialog:
+      // Escape closes only the frontmost layer.
+      if (!document.getElementById('folder-confirm-modal').hidden) {
+        closeFolderConfirm();
+        return;
+      }
+      closeFolderConfirm();
+      closeFoldersModal();
       closeSettings();
       closeExportModal();
       closeFeedModal();
@@ -619,6 +1107,11 @@ function init() {
         event.preventDefault();
         syncNow();
         break;
+      case '/':
+        event.preventDefault();
+        search.focus();
+        search.select();
+        break;
     }
   });
 
@@ -637,7 +1130,7 @@ function init() {
   refreshFeeds()
     .then(refreshEntries)
     .then(refreshSyncStatus)
-    .then(loadTheme)
+    .then(loadSettings)
     .catch(() => toast('toast.loadFailed'));
 }
 

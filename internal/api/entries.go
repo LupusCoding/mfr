@@ -9,16 +9,18 @@ import (
 
 // entryFilter is the bridge shape of an entry list request.
 type entryFilter struct {
-	FeedID     int64 `json:"feedId"`
-	UnreadOnly bool  `json:"unreadOnly"`
-	Limit      int   `json:"limit"`
-	Offset     int   `json:"offset"`
+	FeedID     int64  `json:"feedId"`
+	UnreadOnly bool   `json:"unreadOnly"`
+	Query      string `json:"query"`
+	Limit      int    `json:"limit"`
+	Offset     int    `json:"offset"`
 }
 
 func (f entryFilter) toStore() store.EntryFilter {
 	return store.EntryFilter{
 		FeedID:     f.FeedID,
 		UnreadOnly: f.UnreadOnly,
+		Query:      f.Query,
 		Limit:      f.Limit,
 		Offset:     f.Offset,
 	}
@@ -90,6 +92,15 @@ func (a *API) getEntry(id int64) (any, error) {
 func (a *API) markRead(ids []int64, read bool) (any, error) {
 	if err := a.repo.MarkRead(a.ctx, ids, read); err != nil {
 		return nil, fmt.Errorf("api: mark read: %w", err)
+	}
+	return nil, nil
+}
+
+// markFeedRead is the bulk path behind the entry-list button: one
+// store call for the whole feed, no id round-trip.
+func (a *API) markFeedRead(id int64) (any, error) {
+	if err := a.repo.MarkFeedRead(a.ctx, id); err != nil {
+		return nil, fmt.Errorf("api: mark feed read: %w", err)
 	}
 	return nil, nil
 }

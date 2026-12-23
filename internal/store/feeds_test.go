@@ -18,11 +18,12 @@ func TestAddFeed_RoundTrip(t *testing.T) {
 	s := newTestStore(t)
 
 	feed, err := s.AddFeed(ctx, store.FeedDraft{
-		URL:     "https://example.com/feed.xml",
-		Title:   "Example",
-		SiteURL: "https://example.com",
-		Name:    "My example",
-		Filter:  "release",
+		URL:           "https://example.com/feed.xml",
+		Title:         "Example",
+		SiteURL:       "https://example.com",
+		Name:          "My example",
+		Filter:        "release",
+		FilterContent: true,
 	})
 	require.NoError(t, err)
 	require.NotZero(t, feed.ID)
@@ -35,6 +36,7 @@ func TestAddFeed_RoundTrip(t *testing.T) {
 	assert.Equal(t, "https://example.com", got.SiteURL)
 	assert.Equal(t, "My example", got.Name)
 	assert.Equal(t, "release", got.Filter)
+	assert.True(t, got.FilterContent)
 	assert.True(t, got.LastFetchedAt.IsZero(), "never fetched")
 	assert.Empty(t, got.LastError)
 }
@@ -53,6 +55,20 @@ func TestAddFeed_ExactDuplicate_ErrFeedExists(t *testing.T) {
 	feeds, err := s.ListFeeds(ctx)
 	require.NoError(t, err)
 	assert.Len(t, feeds, 1, "duplicate must not create a second feed")
+
+	// The content flag is part of the subscription's identity: the
+	// same triple with the other match mode is a different feed —
+	// and an exact duplicate of it fails like any other.
+	withFlag := draft
+	withFlag.FilterContent = true
+	_, err = s.AddFeed(ctx, withFlag)
+	require.NoError(t, err, "same url, name and filter, other match mode")
+	_, err = s.AddFeed(ctx, withFlag)
+	require.ErrorIs(t, err, store.ErrFeedExists)
+
+	feeds, err = s.ListFeeds(ctx)
+	require.NoError(t, err)
+	assert.Len(t, feeds, 2, "one subscription per match mode")
 }
 
 // The subscription is unique on (url, name, filter), not on the URL:
@@ -65,6 +81,7 @@ func TestAddFeed_SameURLDifferentSettings_Allowed(t *testing.T) {
 		{"different name", store.FeedDraft{URL: "https://example.com/feed.xml", Name: "Second"}},
 		{"different filter", store.FeedDraft{URL: "https://example.com/feed.xml", Filter: "rust"}},
 		{"different name and filter", store.FeedDraft{URL: "https://example.com/feed.xml", Name: "X", Filter: "y"}},
+		{"different content flag", store.FeedDraft{URL: "https://example.com/feed.xml", FilterContent: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -90,18 +107,19 @@ func TestUpdateFeed_RoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, s.UpdateFeedMeta(ctx, feed.ID, "Feed title", "https://example.com"))
 
-	require.NoError(t, s.UpdateFeed(ctx, feed.ID, "Renamed", "golang"))
+	require.NoError(t, s.UpdateFeed(ctx, feed.ID, "Renamed", "golang", 0, true))
 
 	got, err := s.GetFeed(ctx, feed.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "Renamed", got.Name)
 	assert.Equal(t, "golang", got.Filter)
+	assert.True(t, got.FilterContent, "content flag round-trips")
 	assert.Equal(t, "Feed title", got.Title, "sync-discovered title is untouched")
 	assert.Equal(t, "https://example.com/feed.xml", got.URL, "the URL is not editable")
 }
 
 func TestUpdateFeed_UnknownID_ErrNotFound(t *testing.T) {
-	err := newTestStore(t).UpdateFeed(context.Background(), 999, "x", "y")
+	err := newTestStore(t).UpdateFeed(context.Background(), 999, "x", "y", 0, false)
 	require.ErrorIs(t, err, store.ErrNotFound)
 }
 
@@ -116,7 +134,7 @@ func TestUpdateFeed_DuplicateSubscription_ErrFeedExists(t *testing.T) {
 
 	// Renaming the second to match the first would make the
 	// (url, name, filter) triples identical.
-	err = s.UpdateFeed(ctx, second.ID, "News", "")
+	err = s.UpdateFeed(ctx, second.ID, "News", "", 0, false)
 	require.ErrorIs(t, err, store.ErrFeedExists)
 }
 
@@ -326,4 +344,78 @@ func TestOpen_LegacySchema_BackfillsWatermarkFromCache(t *testing.T) {
 	feeds, err := s.ListFeeds(context.Background())
 	require.NoError(t, err)
 	assert.Len(t, feeds, 2)
+}
+
+// The content-flag column arrives through the rebuild path: an
+// existing subscription keeps its name and filter (the rebuild copies
+// them — only a pre-subscription table has none), starts with the
+// flag off, and uniqueness grows to four columns so the same triple
+// may exist once per match mode.
+func TestOpen_MissingFilterContent_RebuildPreservesSubscriptions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v1.db")
+	db, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	// The released feeds shape: name and filter exist, the content
+	// flag and its uniqueness column do not.
+	for _, stmt := range []string{
+		`CREATE TABLE feeds (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			url TEXT NOT NULL,
+			name TEXT NOT NULL DEFAULT '',
+			"filter" TEXT NOT NULL DEFAULT '',
+			title TEXT NOT NULL DEFAULT '',
+			site_url TEXT NOT NULL DEFAULT '',
+			last_fetched_at INTEGER,
+			last_error TEXT NOT NULL DEFAULT '',
+			watermark INTEGER NOT NULL DEFAULT 0,
+			folder_id INTEGER NOT NULL DEFAULT 1,
+			UNIQUE(url, name, "filter")
+		)`,
+		`CREATE TABLE entries (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			feed_id INTEGER NOT NULL REFERENCES feeds(id) ON DELETE CASCADE,
+			guid TEXT NOT NULL,
+			title TEXT NOT NULL DEFAULT '',
+			link TEXT NOT NULL DEFAULT '',
+			author TEXT NOT NULL DEFAULT '',
+			published_at INTEGER NOT NULL DEFAULT 0,
+			content_html TEXT NOT NULL DEFAULT '',
+			is_read INTEGER NOT NULL DEFAULT 0,
+			starred INTEGER NOT NULL DEFAULT 0,
+			UNIQUE(feed_id, guid)
+		)`,
+	} {
+		_, err := db.Exec(stmt)
+		require.NoError(t, err)
+	}
+	_, err = db.Exec(`INSERT INTO feeds (url, name, "filter") VALUES (?, 'News', 'go')`,
+		"https://example.com/feed.xml")
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO entries (feed_id, guid, title) VALUES (1, 'g1', 'Hello')`)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+
+	s, err := store.Open(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, s.Close()) })
+
+	got, err := s.GetFeed(context.Background(), 1)
+	require.NoError(t, err)
+	assert.Equal(t, "News", got.Name, "the rebuild copies the name, it does not blank it")
+	assert.Equal(t, "go", got.Filter, "the rebuild copies the filter")
+	assert.False(t, got.FilterContent, "existing feeds keep the flag off (migration is inert)")
+
+	entries, err := s.ListEntries(context.Background(), store.EntryFilter{FeedID: 1})
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "entries keep pointing at their feed")
+
+	// Same triple, other match mode: now a distinct subscription.
+	_, err = s.AddFeed(context.Background(), store.FeedDraft{
+		URL: "https://example.com/feed.xml", Name: "News", Filter: "go", FilterContent: true,
+	})
+	require.NoError(t, err, "uniqueness must include the content flag")
+	_, err = s.AddFeed(context.Background(), store.FeedDraft{
+		URL: "https://example.com/feed.xml", Name: "News", Filter: "go",
+	})
+	require.ErrorIs(t, err, store.ErrFeedExists, "the original triple still collides")
 }

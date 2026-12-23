@@ -7,3 +7,7 @@
 
 # test output
 cover.out
+
+# ai smoke
+/graphify-out
+HANDOFF.md

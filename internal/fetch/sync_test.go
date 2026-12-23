@@ -227,6 +227,78 @@ func TestSync_TitleFilter_DroppedEntriesStillAdvanceWatermark(t *testing.T) {
 		"watermark moves to the newest date seen, filtered or not")
 }
 
+// With the content flag on, the filter matches the entry's
+// tag-stripped content as well as its title; with it off, content
+// never counts. Markup is not text: a filter equal to a tag name
+// must not match the tags around the words.
+func TestSync_ContentFilter_MatchesTitleOrContent(t *testing.T) {
+	tests := []struct {
+		name          string
+		filter        string
+		filterContent bool
+		want          []string
+	}{
+		{"content matches when enabled", "summary", true,
+			[]string{"First article", "Second article"}},
+		{"content is ignored when disabled", "summary", false, nil},
+		{"title still matches with the flag on", "Second", true,
+			[]string{"Second article"}},
+		// "p" is the tag wrapping the first article's content but
+		// appears in no title; matching it would prove the raw
+		// HTML was searched.
+		{"tags are not text", "p", true, []string{"Second article"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			srv := serveFile(t, "rss.xml")
+			s := newTestStore(t)
+			feed, err := s.AddFeed(ctx, store.FeedDraft{
+				URL: srv.URL, Filter: tt.filter, FilterContent: tt.filterContent,
+			})
+			require.NoError(t, err)
+
+			require.NoError(t, fetch.NewSyncer(s, fetch.NewClient()).Sync(ctx))
+
+			entries, err := s.ListEntries(ctx, store.EntryFilter{FeedID: feed.ID})
+			require.NoError(t, err)
+			var titles []string
+			for _, e := range entries {
+				titles = append(titles, e.Title)
+			}
+			assert.ElementsMatch(t, tt.want, titles)
+		})
+	}
+}
+
+// A content-dropped entry advances the watermark exactly like a
+// title-dropped one: the newest dated item here matches only on an
+// older item's content, so storing one entry still moves the
+// watermark to the newer date the filter hid — clearing or widening
+// the filter later cannot flood the list with it.
+func TestSync_ContentFilter_DroppedEntriesStillAdvanceWatermark(t *testing.T) {
+	ctx := context.Background()
+	srv := serveFile(t, "rss.xml")
+	s := newTestStore(t)
+	feed, err := s.AddFeed(ctx, store.FeedDraft{
+		URL: srv.URL, Filter: "summary text", FilterContent: true,
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, fetch.NewSyncer(s, fetch.NewClient()).Sync(ctx))
+
+	entries, err := s.ListEntries(ctx, store.EntryFilter{FeedID: feed.ID})
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "only the first article's content contains the phrase")
+	assert.Equal(t, "First article", entries[0].Title)
+
+	got, err := s.GetFeed(ctx, feed.ID)
+	require.NoError(t, err)
+	want := time.Date(2024, 4, 2, 10, 0, 0, 0, time.UTC)
+	assert.True(t, got.Watermark.Equal(want),
+		"the content-dropped entry still counts for the watermark")
+}
+
 // The filter applies when entries are stored, never afterwards:
 // adding one does not delete what is already in the database.
 func TestSync_TitleFilter_DoesNotDeleteExistingEntries(t *testing.T) {
@@ -237,7 +309,7 @@ func TestSync_TitleFilter_DoesNotDeleteExistingEntries(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, fetch.NewSyncer(s, fetch.NewClient()).Sync(ctx))
 
-	require.NoError(t, s.UpdateFeed(ctx, feed.ID, "", "zzz"))
+	require.NoError(t, s.UpdateFeed(ctx, feed.ID, "", "zzz", 0, false))
 	require.NoError(t, fetch.NewSyncer(s, fetch.NewClient()).Sync(ctx))
 
 	entries, err := s.ListEntries(ctx, store.EntryFilter{FeedID: feed.ID})
