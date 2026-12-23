@@ -101,6 +101,14 @@ of the open feed as read in one click. The button is hidden in the
 *All feeds* view — it never marks everything at once; per-entry
 **Mark unread** remains the way back.
 
+**Search** — the box under the heading filters the list you are
+looking at: in a feed that feed's entries, in *All feeds* everything.
+It matches titles and article text from two characters on, ignoring
+case, and results keep their normal newest-first order — open, star
+and read-state actions work on them as usual. `Esc` clears the
+query. Search only sees what is inside the retention window; pruned
+entries cannot be found.
+
 A feed whose last sync failed shows the reason below the posts
 heading — "⚠ Sync failed: …" — until a sync succeeds again.
 
@@ -154,9 +162,11 @@ never publish real dates don't advance it.
 | `m` | Toggle read / unread of the open entry |
 | `s` | Star / unstar the open entry |
 | `r` | Sync now |
-| `Esc` | Close the open dialog |
+| `/` | Focus the search box |
+| `Esc` | Close the open dialog; in the search box, clear the query and leave it |
 
-Shortcuts are ignored while you type in a text field.
+Shortcuts are ignored while you type in a text field — `/` only
+jumps to the search box when no field has focus.
 
 ## Where data lives
 

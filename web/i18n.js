@@ -49,6 +49,8 @@ const MESSAGES = {
     'folders.renameFailed': 'Could not rename folder',
     'folders.deleteFailed': 'Could not delete folder',
     'entries.empty': 'No entries.',
+    'entries.searchPlaceholder': 'Search entries…',
+    'entries.noMatches': 'No entries match the search.',
     'entries.untitled': 'Untitled',
     'entries.star': 'Star this entry',
     'entries.unstar': 'Unstar this entry',

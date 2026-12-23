@@ -9,16 +9,18 @@ import (
 
 // entryFilter is the bridge shape of an entry list request.
 type entryFilter struct {
-	FeedID     int64 `json:"feedId"`
-	UnreadOnly bool  `json:"unreadOnly"`
-	Limit      int   `json:"limit"`
-	Offset     int   `json:"offset"`
+	FeedID     int64  `json:"feedId"`
+	UnreadOnly bool   `json:"unreadOnly"`
+	Query      string `json:"query"`
+	Limit      int    `json:"limit"`
+	Offset     int    `json:"offset"`
 }
 
 func (f entryFilter) toStore() store.EntryFilter {
 	return store.EntryFilter{
 		FeedID:     f.FeedID,
 		UnreadOnly: f.UnreadOnly,
+		Query:      f.Query,
 		Limit:      f.Limit,
 		Offset:     f.Offset,
 	}

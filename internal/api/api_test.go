@@ -237,10 +237,10 @@ func TestDispatch_ListEntries_PassesFilterAndShapesJSON(t *testing.T) {
 	a := api.New(context.Background(), repo, nil, nil, nil, nil)
 
 	res, err := dispatch(t, a, "listEntries", map[string]any{
-		"feedId": 1, "unreadOnly": true, "limit": 20, "offset": 5,
+		"feedId": 1, "unreadOnly": true, "query": "grafana", "limit": 20, "offset": 5,
 	})
 	require.NoError(t, err)
-	assert.Equal(t, store.EntryFilter{FeedID: 1, UnreadOnly: true, Limit: 20, Offset: 5}, repo.gotFilter)
+	assert.Equal(t, store.EntryFilter{FeedID: 1, UnreadOnly: true, Query: "grafana", Limit: 20, Offset: 5}, repo.gotFilter)
 	assert.JSONEq(t, `{"entries": [{
 		"id": 7, "feedId": 1, "title": "Hello",
 		"link": "https://x.example/1", "author": "Ada",
